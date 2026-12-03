@@ -853,3 +853,7 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 .bl-zeile { grid-template-columns: minmax(0, 1fr) 52px 124px; gap: 8px; }
 .bl-weg { overflow: hidden; text-overflow: ellipsis; max-width: 124px; }
 .bl-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* v44: Auf zwei Kategorien aufteilen */
+.au-knopf { width: 100%; margin-top: 10px; justify-content: center; }
+.au-knopf[aria-pressed="true"] { color: var(--akzent); }

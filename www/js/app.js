@@ -9,11 +9,11 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v43';
+export const APP_VERSION = 'finanz-v44';
 const NEU_IN_VERSION = [
-  'Neu in den Einstellungen: „Monat von Gehalt zu Gehalt“. Der Monat beginnt am Gehaltstag – das Gehalt vom 28. November ist dann das Geld für den Dezember. Gilt für „Bleibt übrig“, Budgets, Verlauf und Widgets',
-  'Unter „Bleibt im … übrig“ steht dann, welche Tage der Monat umfasst, z. B. „28.10.–27.11.“',
-  'Aus v42: Budget antippen zeigt die Buchungen, blasser Balken bei zu viel Ausgaben, Einnahmen einzeln mit Datum, Abo-Kachel mit ganzer Kategorie'
+  'Neu: Einen Betrag auf zwei Kategorien aufteilen. Beim Eintragen, bei erkannten Zahlungen und beim Ändern einer Buchung: „✂ Auf zwei Kategorien aufteilen“ – z. B. Brot zu Lebensmittel, Kaffee zu unterwegs',
+  'Die App merkt sich pro Kategorie die zweite Kategorie und deine letzten Beträge als Knöpfe – beim nächsten Mal reicht ein Tipp',
+  'Aus v43: „Monat von Gehalt zu Gehalt“ in den Einstellungen'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -1357,6 +1357,7 @@ function teilHinweis(t) {
   return `Du zahlst ${R.euro(r.gesamt)}. Gerechnet wird nur mit deinem Anteil: ${R.euro(r.mein)}. ${(t.teiltMit || '').trim() || 'Die andere Person'} zahlt dir ${R.euro(r.rest)} zurück.`;
 }
 function teilenHtml(t) {
+  if (t.aufteilen) return '';
   const an = !!t.geteilt;
   return `<div class="wahl zwei-sp">${wahlKnopf('tl-an', '0', 'Allein bezahlt', !an)}${wahlKnopf('tl-an', '1', 'Geteilt', an)}</div>
     ${an ? `<div class="teil-box ${Date.now() - (t.teilAuf || 0) < 500 ? 'oeffnet' : ''}"><div class="label">Dein Anteil</div>
@@ -1372,6 +1373,67 @@ function teilEntwurf(b) {
   return { geteilt: true, anteil: a ? a[0] : 'eigen', meinText: a ? '' : R.euro(b.betrag, false), teiltMit: b.teiltMit || '' };
 }
 const offeneRueckzahlungen = () => z.daten.buchungen.filter((b) => b.gesamt && !b.zurueckErhalten);
+
+// ---------- Auf zwei Kategorien aufteilen (v44) ----------
+// Ein Bon, zwei Budgets (z. B. Brot = Lebensmittel Zuhause, Kaffee = unterwegs).
+// Gespeichert werden zwei normale Buchungen mit gleicher Zeit und gleichem Ort – das Datenformat der Buchungen bleibt gleich.
+// Gemerkt pro Hauptkategorie: einstellungen.aufteilen = { [kategorieId]: { ziel, betraege: [zuletzt benutzt, höchstens 3] } }
+// „Geteilt“ (mit einer Person) und „Aufteilen“ schließen sich aus.
+const AUFTEILEN_STANDARD = [2, 3, 5];
+const zahlText = (n) => String(n).replace('.', ',');
+function aufteilenGemerkt(haupt) { return ((z.daten.einstellungen.aufteilen || {})[haupt]) || null; }
+function aufteilenRechnung(t, haupt, gesamtText) {
+  if (!t.aufteilen || t.geteilt) return null;
+  const gesamt = zahl(gesamtText);
+  if (isNaN(gesamt) || gesamt <= 0) return { fehler: 'Trag oben zuerst den ganzen Betrag ein.' };
+  if (!t.teilKat || !R.kategorie(z.daten, t.teilKat)) return { fehler: 'Wähl die zweite Kategorie.' };
+  if (t.teilKat === haupt) return { fehler: 'Die zweite Kategorie muss eine andere sein als die erste.' };
+  const teil = zahl(t.teilText);
+  if (isNaN(teil) || teil <= 0 || teil >= gesamt) return { gesamt, fehler: `Der Teil muss mehr als 0 € und weniger als ${R.euro(gesamt)} sein.` };
+  return { gesamt, teil, rest: Math.round((gesamt - teil) * 100) / 100 };
+}
+function aufteilenHinweis(t, haupt, gesamtText) {
+  const r = aufteilenRechnung(t, haupt, gesamtText);
+  if (!r) return '';
+  if (r.fehler) return r.fehler;
+  const k1 = R.kategorie(z.daten, haupt); const k2 = R.kategorie(z.daten, t.teilKat);
+  return `${k1 ? k1.name : 'Erste Kategorie'}: − ${R.euro(r.rest)} · ${k2.name}: − ${R.euro(r.teil)}`;
+}
+function aufteilenHtml(t, haupt, gesamtText) {
+  if (t.geteilt) return '';
+  const an = !!t.aufteilen;
+  const knopf = `<button class="knopf leise au-knopf" data-a="au-an" aria-pressed="${an}">✂ ${an ? 'Doch nicht aufteilen' : 'Auf zwei Kategorien aufteilen'}</button>`;
+  if (!an) return knopf;
+  const kats = budgetKats().filter((k) => k.id !== haupt).map((k) => `<button class="chip" data-a="au-kat" data-wert="${esc(k.id)}" aria-pressed="${t.teilKat === k.id}">${esc(mitEmoji(k) + k.name)}</button>`).join('');
+  const m = aufteilenGemerkt(haupt);
+  const betraege = m && m.betraege && m.betraege.length ? m.betraege : AUFTEILEN_STANDARD;
+  const chips = betraege.map((b) => `<button class="chip" data-a="au-betrag" data-wert="${b}" aria-pressed="${zahl(t.teilText || '') === b}">${R.euro(b)}</button>`).join('');
+  return `${knopf}<div class="teil-box au-box ${Date.now() - (t.aufteilenAuf || 0) < 500 ? 'oeffnet' : ''}">
+    <div class="label">Ein Teil davon gehört zu</div><div class="chips">${kats || '<span class="klein">Es gibt nur ein Budget.</span>'}</div>
+    <div class="label">Wie viel davon?</div><div class="chips">${chips}</div>
+    <div class="feld"><label for="au-teil">Betrag für die zweite Kategorie in €</label><input id="au-teil" class="eingabe" inputmode="decimal" data-feld="teilText" data-aufteilen="1" value="${esc(t.teilText || '')}" placeholder="z. B. 2,90"></div>
+    <p class="hinweistext" id="au-hinweis" aria-live="polite">${esc(aufteilenHinweis(t, haupt, gesamtText))}</p></div>`;
+}
+// Für die Fenster „eintragen“, „vorschlaege“ und „buchung“: wo stehen Entwurf, Hauptkategorie und Gesamtbetrag?
+function aufteilenKontext(eb) {
+  if (!eb) return null;
+  if (eb.art === 'eintragen' || eb.art === 'vorschlaege') return { t: eb.entwurf, haupt: eb.entwurf.kategorieId, gesamtText: eb.entwurf.betragText };
+  if (eb.art === 'buchung') { const b = z.daten.buchungen.find((x) => x.id === eb.id); return { t: eb, haupt: eb.kategorieId || (b && b.kategorieId), gesamtText: eb.betragText }; }
+  return null;
+}
+// Zweite Buchung anlegen und Beträge merken (innerhalb von aendern)
+function aufteilenMerken(d, haupt, ziel, teil) {
+  const alle = Object.assign({}, d.einstellungen.aufteilen);
+  const vorher = (alle[haupt] && alle[haupt].betraege) || [];
+  alle[haupt] = { ziel, betraege: [teil].concat(vorher.filter((x) => x !== teil)).slice(0, 3) };
+  d.einstellungen.aufteilen = alle;
+}
+// für Rückgängig: gemerkte Beträge wie vorher
+const aufteilenVorher = () => JSON.parse(JSON.stringify(z.daten.einstellungen.aufteilen || {}));
+function aufteilenText(haupt, au) {
+  const k1 = R.kategorie(z.daten, haupt); const k2 = R.kategorie(z.daten, au.ziel);
+  return `Aufgeteilt: ${k1 ? k1.name : 'Ausgabe'} − ${R.euro(au.rest)} · ${k2 ? k2.name : 'zweite Kategorie'} − ${R.euro(au.teil)}`;
+}
 
 // ---------- Geteilte Kosten ----------
 // Zeile unter einer Fixkoste: Gesamtbetrag, wer den Rest zurückzahlt, von welchem Konto abgebucht wird
@@ -2040,7 +2102,7 @@ const EBENEN = {
       <input class="eingabe" data-feld="name" value="${esc(e.name)}" placeholder="oder selbst eintragen – wird gemerkt" aria-label="Name der Einnahme">` : '';
     return sheet(`${eintragenWahl(e.art)}
       ${e.unbekannt ? offenKasten(e, aus) : `<div class="betrag-gross ${aus ? 'minus' : 'plus'}"><span>${aus ? '−' : '+'}</span><input id="et-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" value="${esc(e.betragText)}" placeholder="0" aria-label="Betrag in Euro"><span>€</span></div>${OFFEN_LINK}`}
-      ${aus ? `<div class="label">Kategorie</div><div class="chips">${kats || '<span class="klein">Noch keine Budgets angelegt.</span>'}</div>${orte}${e.unbekannt ? '' : teilenHtml(e)}` : namen}
+      ${aus ? `<div class="label">Kategorie</div><div class="chips">${kats || '<span class="klein">Noch keine Budgets angelegt.</span>'}</div>${orte}${e.unbekannt ? '' : teilenHtml(e) + aufteilenHtml(e, e.kategorieId, e.betragText)}` : namen}
       <div class="feld"><label for="et-datum">Datum</label><input id="et-datum" class="eingabe" type="date" data-feld="datum" value="${esc(e.datum)}"></div>
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="et-speichern">${aus ? 'Ausgabe buchen' : 'Einnahme eintragen'}</button></div>`, 'Eintragen');
@@ -2059,6 +2121,7 @@ const EBENEN = {
       <div class="betrag-gross minus"><span>−</span><input id="vs-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" value="${esc(e.betragText)}" aria-label="Betrag in Euro"><span>€</span></div>
       <div class="feld"><label for="vs-ort">Wo?</label><input id="vs-ort" class="eingabe" data-feld="ort" value="${esc(e.ort)}" placeholder="z. B. Edeka"></div>
       <div class="label">Kategorie</div><div class="chips">${budgetKats().map((k) => `<button class="chip" data-a="et-kat" data-wert="${esc(k.id)}" aria-pressed="${e.kategorieId === k.id}">${esc(mitEmoji(k) + k.name)}</button>`).join('')}</div>
+      ${aufteilenHtml(e, e.kategorieId, e.betragText)}
       ${doppelt ? `<p class="hinweistext warn-text">Schon gebucht? Es gibt bereits ${R.euro(doppelt.betrag)} in ${esc(dk ? dk.name : 'einer Kategorie')} am ${Number(doppelt.zeit.slice(8, 10))}.${Number(doppelt.zeit.slice(5, 7))}. Dann „Ignorieren“.</p>` : ''}
       <details class="vs-text"><summary>Originale Benachrichtigung</summary><p>${esc(v.text || '')}</p></details>
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
@@ -2444,7 +2507,7 @@ const EBENEN = {
       <div class="label">Kategorie</div><div class="chips" id="bh-kats">${kats}</div>
       ${chips ? `<div class="label">${esc(kat.frage || 'Wo?')}</div><div class="chips">${chips}${wahlKnopf('bh-ort', '', 'ohne', !eb.ort, 'class="chip"')}</div>` : ''}
       <div class="feld"><label for="bh-datum">Datum</label><input id="bh-datum" class="eingabe" type="date" data-feld="datum" max="${heute()}" value="${esc(eb.datum || b.zeit.slice(0, 10))}"></div>
-      ${eb.unbekannt ? '' : teilenHtml(eb)}
+      ${eb.unbekannt ? '' : teilenHtml(eb) + aufteilenHtml(eb, eb.kategorieId || b.kategorieId, eb.betragText)}
       ${b.gesamt ? `<button class="schalter" role="switch" aria-checked="${!!eb.zurueckErhalten}" data-a="bh-zurueck"><span class="t">Rückzahlung bekommen<br><span class="klein">${esc((eb.teiltMit || '').trim() || b.teiltMit || 'Die andere Person')} hat dir ${R.euro((teilRechnung(eb) && teilRechnung(eb).rest) || Math.round((b.gesamt - b.betrag) * 100) / 100)} zurückgezahlt</span></span><span class="spur"></span></button>` : ''}
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="knopfreihe"><button class="knopf leise" data-a="buchung-weg" data-id="${esc(b.id)}">Löschen</button><button class="knopf haupt breit" data-a="bh-speichern">Speichern</button></div>`, 'Buchung ändern');
@@ -2858,15 +2921,18 @@ const AKTION = {
     const betrag = zahl(e.betragText);
     if (isNaN(betrag) || betrag <= 0) { eb.fehler = 'Bitte einen Betrag über 0 € eintragen.'; renderEbenen(); return; }
     if (!e.kategorieId) { eb.fehler = 'Bitte eine Kategorie wählen.'; renderEbenen(); return; }
-    const id = D.neueId('b'); const ort = (e.ort || '').trim();
+    const au = aufteilenRechnung(e, e.kategorieId, e.betragText);
+    if (au && au.fehler) { eb.fehler = au.fehler; renderEbenen(); return; }
+    const id = D.neueId('b'); const id2 = au ? D.neueId('b') : null; const merk = aufteilenVorher(); const ort = (e.ort || '').trim();
     await D.vorschlaegeEntfernen([v.id]); z.vorschlaege = z.vorschlaege.slice(1);
     const kat = R.kategorie(z.daten, e.kategorieId);
     if (!z.vorschlaege.length) z.ebenen.pop();
     await aendern((d) => {
-      d.buchungen.push({ id, zeit: v.zeit, kategorieId: e.kategorieId, betrag, ort: ort || null, quelle: 'erkannt' });
+      d.buchungen.push({ id, zeit: v.zeit, kategorieId: e.kategorieId, betrag: au ? au.rest : betrag, ort: ort || null, quelle: 'erkannt' });
+      if (au) { d.buchungen.push({ id: id2, zeit: v.zeit, kategorieId: e.teilKat, betrag: au.teil, ort: ort || null, quelle: 'erkannt' }); aufteilenMerken(d, e.kategorieId, e.teilKat, au.teil); }
       if (ort) d.einstellungen.haendlerKategorie = Object.assign({}, d.einstellungen.haendlerKategorie, { [haendlerSchluessel(ort)]: e.kategorieId });
       if (v.haendler && v.haendler !== ort) d.einstellungen.haendlerKategorie = Object.assign({}, d.einstellungen.haendlerKategorie, { [haendlerSchluessel(v.haendler)]: e.kategorieId });
-    }, { text: `${kat ? kat.name : 'Ausgabe'}: − ${R.euro(betrag)} gebucht`, rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id); } });
+    }, { text: au ? aufteilenText(e.kategorieId, Object.assign({ ziel: e.teilKat }, au)) : `${kat ? kat.name : 'Ausgabe'}: − ${R.euro(betrag)} gebucht`, rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id && x.id !== id2); if (au) d.einstellungen.aufteilen = merk; } });
     if (z.vorschlaege.length) AKTION.vorschlaege();
   },
   'er-an': async (el) => {
@@ -2943,6 +3009,16 @@ const AKTION = {
       const id = D.neueId('b'); const kat = R.kategorie(z.daten, e.kategorieId);
       const tr = o ? null : teilRechnung(e);
       if (tr && tr.fehler) { eb.fehler = tr.fehler; z.ebenen.push(eb); renderEbenen(); return; }
+      const au = o ? null : aufteilenRechnung(e, e.kategorieId, e.betragText);
+      if (au && au.fehler) { eb.fehler = au.fehler; z.ebenen.push(eb); renderEbenen(); return; }
+      if (au) {
+        const id2 = D.neueId('b'); const merk = aufteilenVorher();
+        const teile = [{ id, zeit, kategorieId: e.kategorieId, betrag: au.rest, ort: e.ort || null, quelle: 'app' }, { id: id2, zeit, kategorieId: e.teilKat, betrag: au.teil, ort: e.ort || null, quelle: 'app' }];
+        z.leuchten = { kat: e.kategorieId, bis: Date.now() + 1500 };
+        await aendern((d) => { d.buchungen.push(...teile); d.einstellungen.letzteKategorie = e.kategorieId; aufteilenMerken(d, e.kategorieId, e.teilKat, au.teil); },
+          { text: aufteilenText(e.kategorieId, Object.assign({ ziel: e.teilKat }, au)), rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id && x.id !== id2); d.einstellungen.aufteilen = merk; } });
+        return;
+      }
       const neu = { id, zeit, kategorieId: e.kategorieId, betrag: tr ? tr.mein : betrag, ort: e.ort || null, quelle: 'app' };
       if (tr) Object.assign(neu, { gesamt: tr.gesamt, teiltMit: (e.teiltMit || '').trim() || null, zurueckErhalten: false });
       if (o) neu.offen = o.offen;
@@ -3565,6 +3641,19 @@ const AKTION = {
   'bh-kat': (el) => { const eb = oben(); eb.kategorieId = el.dataset.wert; const k = R.kategorie(z.daten, eb.kategorieId); if (eb.ort && !((k && k.chips) || []).includes(eb.ort) && ((R.kategorie(z.daten, (z.daten.buchungen.find((x) => x.id === eb.id) || {}).kategorieId) || {}).chips || []).includes(eb.ort)) eb.ort = ''; haptik('tick'); renderEbenen(); },
   'bh-zurueck': () => { oben().zurueckErhalten = !oben().zurueckErhalten; renderEbenen(); },
   'tl-an': (el) => { const t = oben().entwurf || oben(); const vorher = !!t.geteilt; t.geteilt = el.dataset.wert === '1'; if (!t.anteil) t.anteil = '1/2'; if (t.geteilt && !vorher) t.teilAuf = Date.now(); renderEbenen(); if (t.geteilt && !vorher) { const box = document.querySelector('.teil-box'); if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } },
+  'au-an': () => {
+    const k = aufteilenKontext(oben()); if (!k) return; const t = k.t;
+    t.aufteilen = !t.aufteilen;
+    if (t.aufteilen) {
+      t.geteilt = false; t.aufteilenAuf = Date.now();
+      const m = aufteilenGemerkt(k.haupt);
+      if (!t.teilKat || t.teilKat === k.haupt) t.teilKat = m && m.ziel !== k.haupt && R.kategorie(z.daten, m.ziel) ? m.ziel : ((budgetKats().find((x) => x.id !== k.haupt) || {}).id || '');
+    }
+    haptik('tick'); renderEbenen();
+    if (t.aufteilen) { const box = document.querySelector('.au-box'); if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  },
+  'au-kat': (el) => { const k = aufteilenKontext(oben()); if (!k) return; k.t.teilKat = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'au-betrag': (el) => { const k = aufteilenKontext(oben()); if (!k) return; k.t.teilText = zahlText(el.dataset.wert); haptik('tick'); renderEbenen(); },
   'tl-anteil': (el) => { haptik('tick'); const t = oben().entwurf || oben(); t.anteil = el.dataset.wert; renderEbenen(); },
   'rueck-erhalten': async (el) => {
     const b = z.daten.buchungen.find((x) => x.id === el.dataset.id); if (!b) return;
@@ -3590,6 +3679,21 @@ const AKTION = {
     if (eb.datum > heute()) { eb.fehler = 'Das Datum liegt in der Zukunft. Für später: „Kauf planen“.'; renderEbenen(); return; }
     const alt = z.daten.buchungen.find((x) => x.id === eb.id);
     const neuKat = eb.kategorieId && R.kategorie(z.daten, eb.kategorieId) ? eb.kategorieId : alt.kategorieId;
+    const au = o ? null : aufteilenRechnung(eb, neuKat, eb.betragText);
+    if (au && au.fehler) { eb.fehler = au.fehler; renderEbenen(); return; }
+    if (au) {
+      const vorher = JSON.parse(JSON.stringify(alt)); const id2 = D.neueId('b'); const merk = aufteilenVorher();
+      z.ebenen.pop();
+      await aendern((d) => {
+        const b = d.buchungen.find((x) => x.id === eb.id); if (!b) return;
+        b.ort = eb.ort || null; b.kategorieId = neuKat;
+        if (eb.datum !== b.zeit.slice(0, 10)) b.zeit = eb.datum + (b.zeit.slice(10) || 'T12:00:00');
+        b.betrag = au.rest; delete b.gesamt; delete b.teiltMit; delete b.zurueckErhalten; delete b.offen;
+        d.buchungen.push({ id: id2, zeit: b.zeit, kategorieId: eb.teilKat, betrag: au.teil, ort: b.ort, quelle: b.quelle || 'app' });
+        aufteilenMerken(d, neuKat, eb.teilKat, au.teil);
+      }, { text: aufteilenText(neuKat, Object.assign({ ziel: eb.teilKat }, au)), rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id2).map((x) => (x.id === vorher.id ? vorher : x)); d.einstellungen.aufteilen = merk; } });
+      return;
+    }
     const verschoben = [neuKat !== alt.kategorieId ? `jetzt ${R.kategorie(z.daten, neuKat).name}` : '', eb.datum !== alt.zeit.slice(0, 10) ? `am ${Number(eb.datum.slice(8))}.${Number(eb.datum.slice(5, 7))}.` : ''].filter(Boolean).join(', ');
     z.ebenen.pop();
     await aendern((d) => {
@@ -3845,6 +3949,8 @@ function bindeEreignisse() {
     if (szh && eb.art === 'sparkonto') szh.textContent = sparzielSatz(sparzielEntwurf(eb.entwurf));
     const th = document.getElementById('tl-hinweis');
     if (th && (el.dataset.teilen || el.dataset.feld === 'betragText')) th.textContent = teilHinweis(eb.entwurf || eb);
+    const ah = document.getElementById('au-hinweis');
+    if (ah && (el.dataset.aufteilen || el.dataset.feld === 'betragText')) { const k = aufteilenKontext(eb); if (k) ah.textContent = aufteilenHinweis(k.t, k.haupt, k.gesamtText); }
     if (eb.art === 'einfuehrung') {
       const m = el.dataset.feld.match(/^listen\.(\w+)\.(\d+)\./);
       const ah = m && document.getElementById(`ef-ah-${m[1]}-${m[2]}`);
