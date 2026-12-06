@@ -819,10 +819,26 @@ export function verlaufFiltern(eintraege, daten, filter = {}) {
     if (filter.ort && (b.ort || '') !== filter.ort) return false;
     if (!t) return true;
     const k = kategorie(daten, b.kategorieId);
-    const heu = [(b.ort || ''), k ? k.name : '', b.teiltMit || '', String(b.betrag).replace('.', ','), String(b.betrag)].join(' ').toLowerCase();
+    const heu = [(b.ort || ''), k ? k.name : '', b.teiltMit || '', String(b.betrag).replace('.', ','), String(b.betrag), (b.tags || []).map((x) => '#' + x).join(' ')].join(' ').toLowerCase();
     // v39: mehrere Suchwörter mit Komma = eines davon passt („mcdonald, pizza, burger“)
     return t.split(',').map((x) => x.trim()).filter(Boolean).some((w) => heu.includes(w) || heu.includes(w.replace(',', '.')));
   });
+}
+
+// ---------- v45: Tags ----------
+// Summe je Tag in einem Monat (Monat der App, also auch „von Gehalt zu Gehalt“), absteigend; Orte je Tag absteigend
+export function tagSummen(daten, monat) {
+  const m = new Map();
+  for (const b of daten.buchungen || []) {
+    if (!b.tags || !b.tags.length || periode(b.zeit) !== monat) continue;
+    for (const t of b.tags) {
+      const x = m.get(t) || { tag: t, summe: 0, anzahl: 0, orte: new Map() };
+      x.summe += Number(b.betrag) || 0; x.anzahl += 1;
+      const o = b.ort || 'ohne Ort'; x.orte.set(o, (x.orte.get(o) || 0) + (Number(b.betrag) || 0));
+      m.set(t, x);
+    }
+  }
+  return [...m.values()].map((x) => ({ tag: x.tag, summe: Math.round(x.summe * 100) / 100, anzahl: x.anzahl, orte: [...x.orte].map(([ort, summe]) => ({ ort, summe: Math.round(summe * 100) / 100 })).sort((p, q) => q.summe - p.summe) })).sort((p, q) => q.summe - p.summe);
 }
 
 // ---------- v34: Schulden (eigener Bereich, zählt nicht in „Frei“) ----------

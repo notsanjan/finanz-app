@@ -9,11 +9,12 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v44';
+export const APP_VERSION = 'finanz-v45';
 const NEU_IN_VERSION = [
-  'Neu: Einen Betrag auf zwei Kategorien aufteilen. Beim Eintragen, bei erkannten Zahlungen und beim Ändern einer Buchung: „✂ Auf zwei Kategorien aufteilen“ – z. B. Brot zu Lebensmittel, Kaffee zu unterwegs',
-  'Die App merkt sich pro Kategorie die zweite Kategorie und deine letzten Beträge als Knöpfe – beim nächsten Mal reicht ein Tipp',
-  'Aus v43: „Monat von Gehalt zu Gehalt“ in den Einstellungen'
+  'Neu: Tags beim Eintragen, z. B. „#unnötig“ für den Kaffee zum Mitnehmen. Eigene Tags mit „＋ Tag“. Die App merkt sich den Tag pro Händler',
+  'Auswertung: Karte „Tags im Monat“ zeigt, wie viel z. B. unnötig war und wo. Im Verlauf findest du sie mit der Suche „#unnötig“',
+  'Schon einmal aufgeteilt (z. B. Tanken und Tabak)? Dann reicht ein Tipp: „✂ Tabak dabei? 8 €“',
+  'Einstellungen: „Geteilt mit jemandem“ lässt sich ausblenden'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -354,6 +355,7 @@ function monatTeile(s = z.monat) {
     <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.budgetLeisteAus}" data-a="budgetleiste"><span class="t">Budgets unter „Bleibt übrig“ zeigen<br><span class="klein">Antippen einer Zeile zeigt die Buchungen, dort auch eintragen</span></span><span class="spur"></span></button>
     ${gehaltsmonatSchalter()}
     <button class="schalter" role="switch" aria-checked="${!!z.daten.einstellungen.widgetPfeile}" data-a="widgetpfeile"><span class="t">Kategorie im Widget wechseln<br><span class="klein">‹ › neben dem Namen im Budget-Widget</span></span><span class="spur"></span></button>
+    <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.teilenAus}" data-a="teilenaus"><span class="t">„Geteilt mit jemandem“ beim Eintragen zeigen<br><span class="klein">Aus = nur „Auf zwei Kategorien aufteilen“ und Tags</span></span><span class="spur"></span></button>
     <button class="knopf" data-a="auswertung">📊 Auswertung der Ausgaben</button>
     <button class="knopf" data-a="gehaltsrechner">🧮 DRK-Gehaltsrechner</button>
     <div class="zwei"><button class="knopf" data-a="ds-abr">📄 Abrechnung einlesen</button><button class="knopf" data-a="ds-pdf">📄 Monatsübersicht</button></div>
@@ -861,7 +863,8 @@ function verlaufListe() {
         ? `<span class="eintrag-knoepfe"><button class="knopf klein leise" data-a="buchung" data-id="${esc(e.id)}">Ändern</button><button class="knopf klein akzent" data-a="buchung-weg" data-id="${esc(e.id)}">Rückgängig</button></span>`
         : `<button class="knopf klein leise" data-a="buchung" data-id="${esc(e.id)}">Ändern</button>`;
       const geteilt = e.gesamt ? `<span class="geteilt">geteilt${e.teiltMit ? ' mit ' + esc(e.teiltMit) : ''} · gesamt ${R.euro(e.gesamt)} · ${e.zurueckErhalten ? '✓ zurückbekommen' : R.euro(Math.round((e.gesamt - e.betrag) * 100) / 100) + ' offen'}</span>` : '';
-      return `<div class="eintrag"><div class="t"><b>${esc(kat ? kat.name : 'Unbekannt')} · ${betragHtml(e, rausZ(e.betrag))}</b><span>${esc(e.zeit.slice(11, 16))} · ${esc(e.ort || 'ohne Ort')} · ${R.euro(e.vorher, false)} → ${R.euro(e.nachher)}</span>${geteilt}</div>${knopf}</div>`;
+      const mk = e.tags && e.tags.length ? `<span class="mk">${esc(tagsText(e))}</span>` : '';
+      return `<div class="eintrag"><div class="t"><b>${esc(kat ? kat.name : 'Unbekannt')} · ${betragHtml(e, rausZ(e.betrag))}</b><span>${esc(e.zeit.slice(11, 16))} · ${esc(e.ort || 'ohne Ort')} · ${R.euro(e.vorher, false)} → ${R.euro(e.nachher)}</span>${geteilt}${mk}</div>${knopf}</div>`;
     }).join('')}</section>`;
   }
   if (filtert) {
@@ -1358,6 +1361,7 @@ function teilHinweis(t) {
 }
 function teilenHtml(t) {
   if (t.aufteilen) return '';
+  if (z.daten.einstellungen.teilenAus && !t.geteilt) return '';
   const an = !!t.geteilt;
   return `<div class="wahl zwei-sp">${wahlKnopf('tl-an', '0', 'Allein bezahlt', !an)}${wahlKnopf('tl-an', '1', 'Geteilt', an)}</div>
     ${an ? `<div class="teil-box ${Date.now() - (t.teilAuf || 0) < 500 ? 'oeffnet' : ''}"><div class="label">Dein Anteil</div>
@@ -1403,7 +1407,13 @@ function aufteilenHtml(t, haupt, gesamtText) {
   if (t.geteilt) return '';
   const an = !!t.aufteilen;
   const knopf = `<button class="knopf leise au-knopf" data-a="au-an" aria-pressed="${an}">✂ ${an ? 'Doch nicht aufteilen' : 'Auf zwei Kategorien aufteilen'}</button>`;
-  if (!an) return knopf;
+  if (!an) {
+    // v45: schon einmal aufgeteilt → ein Tipp genügt („Tabak dabei? 8 €“)
+    const g = aufteilenGemerkt(haupt);
+    const ziel = g && g.ziel !== haupt ? R.kategorie(z.daten, g.ziel) : null;
+    const b = g && g.betraege && g.betraege[0];
+    return ziel && b ? `<div class="au-schnell-zeile"><button class="chip au-schnell" data-a="au-schnell">✂ ${esc(mitEmoji(ziel) + ziel.name)} dabei? ${R.euro(b)}</button></div>${knopf}` : knopf;
+  }
   const kats = budgetKats().filter((k) => k.id !== haupt).map((k) => `<button class="chip" data-a="au-kat" data-wert="${esc(k.id)}" aria-pressed="${t.teilKat === k.id}">${esc(mitEmoji(k) + k.name)}</button>`).join('');
   const m = aufteilenGemerkt(haupt);
   const betraege = m && m.betraege && m.betraege.length ? m.betraege : AUFTEILEN_STANDARD;
@@ -1433,6 +1443,36 @@ const aufteilenVorher = () => JSON.parse(JSON.stringify(z.daten.einstellungen.au
 function aufteilenText(haupt, au) {
   const k1 = R.kategorie(z.daten, haupt); const k2 = R.kategorie(z.daten, au.ziel);
   return `Aufgeteilt: ${k1 ? k1.name : 'Ausgabe'} − ${R.euro(au.rest)} · ${k2 ? k2.name : 'zweite Kategorie'} − ${R.euro(au.teil)}`;
+}
+
+// ---------- Tags (v45) ----------
+// buchungen[].tags = ['unnötig', …] (optional). Liste der Tags: einstellungen.tags (Standard: „unnötig“).
+// Gemerkt pro Händler: einstellungen.haendlerTags = { [haendlerSchluessel(ort)]: ['unnötig'] }.
+// Beim Aufteilen gelten die Tags für den abgeteilten Teil (z. B. Kaffee zum Brot, Tabak beim Tanken).
+const TAGS_STANDARD = ['unnötig'];
+const tagListe = () => (Array.isArray(z.daten.einstellungen.tags) && z.daten.einstellungen.tags.length ? z.daten.einstellungen.tags : TAGS_STANDARD);
+const tagsText = (b) => ((b && b.tags) || []).map((t) => '#' + t).join(' ');
+function gemerkteTags(ort) { const k = ort ? haendlerSchluessel(ort) : ''; const m = (z.daten.einstellungen.haendlerTags || {})[k]; return Array.isArray(m) ? m.slice() : []; }
+function tagsKontext(eb) {
+  if (!eb) return null;
+  if (eb.art === 'eintragen' || eb.art === 'vorschlaege') return eb.entwurf;
+  if (eb.art === 'buchung') return eb;
+  return null;
+}
+// Tags, die beim Speichern gelten: angetippt → genau die; sonst die gemerkten des Händlers
+function aktiveTags(t) { return t.tagsBeruehrt ? (t.tags || []) : (t.aufteilen ? [] : (t.tags && t.tags.length ? t.tags : gemerkteTags(t.ort))); }
+function tagsBeimSpeichern(t, ort) { return t.tagsBeruehrt ? (t.tags || []).slice() : (t.tags && t.tags.length ? t.tags.slice() : gemerkteTags(ort)); }
+function tagsMerken(d, ort, tags) {
+  if (!ort) return;
+  const alle = Object.assign({}, d.einstellungen.haendlerTags); const k = haendlerSchluessel(ort);
+  if (tags.length) alle[k] = tags.slice(); else delete alle[k];
+  d.einstellungen.haendlerTags = alle;
+}
+function tagsHtml(t) {
+  const aktiv = aktiveTags(t);
+  const chips = tagListe().map((x) => `<button class="chip mk-chip" data-a="tag" data-wert="${esc(x)}" aria-pressed="${aktiv.includes(x)}">#${esc(x)}</button>`).join('');
+  const neu = t.tagNeu ? `<div class="mk-neu"><input class="eingabe" data-feld="tagText" value="${esc(t.tagText || '')}" placeholder="z. B. Geschenk" aria-label="Neuer Tag"><button class="knopf klein" data-a="tag-neu">Anlegen</button></div>` : '';
+  return `<div class="label">Tag${t.aufteilen ? ' für den abgeteilten Teil' : ''} <span class="klein">(optional)</span></div><div class="chips">${chips}<button class="chip leise" data-a="tag-plus" aria-expanded="${!!t.tagNeu}">＋ Tag</button></div>${neu}`;
 }
 
 // ---------- Geteilte Kosten ----------
@@ -1694,6 +1734,13 @@ function sparzielSatz(zi) {
 }
 
 // ---------- v27: Auswertung ----------
+// v45: Summen je Tag im gewählten Monat, mit den häufigsten Orten
+function tagsAuswertungHtml(monat) {
+  const liste = R.tagSummen(z.daten, monat);
+  if (!liste.length) return '';
+  return `<section class="karte"><div class="label">Tags im ${esc(monatsName(monat))}</div>${liste.map((x) => `<div class="aw-ort"><div class="aw-ort-kopf"><span class="n">#${esc(x.tag)}</span><b>${rausZ(x.summe, true)}</b></div><small>${x.anzahl === 1 ? '1 Buchung' : x.anzahl + ' Buchungen'}${x.orte.length ? ' · ' + x.orte.slice(0, 3).map((o) => `${esc(o.ort)} ${R.euroRund(o.summe)}`).join(' · ') : ''}</small></div>`).join('')}
+    <p class="hinweistext">Im Verlauf findest du sie mit der Suche „#${esc(liste[0].tag)}“.</p></section>`;
+}
 function auswertungHtml(eb) {
   const a = R.auswertung(z.daten, heute(), eb.n);
   const tag = Number(heute().slice(8));
@@ -1748,6 +1795,7 @@ function auswertungHtml(eb) {
       <p class="hinweistext">Balken antippen zeigt den Monat. Schraffiert = läuft noch.</p></section>
     ${vergleich}
     ${zeilen ? `<section class="karte"><div class="label">Passt das Budget?</div>${zeilen}<p class="hinweistext">Balken = dein Schnitt, Strich = dein Budget. „Zu knapp“ heißt: im Schnitt mehr als 5 % drüber. „Luft“: mehr als ein Viertel bleibt übrig.</p></section>` : ''}
+    ${tagsAuswertungHtml(gewaehlt)}
     ${orteHtml}
     ${!z.daten.buchungen.length ? '<section class="karte"><div class="leerzustand">Noch keine Buchungen. Trag Ausgaben über ＋ oder das Widget ein, dann füllt sich die Auswertung.</div></section>' : ''}`);
 }
@@ -2102,7 +2150,7 @@ const EBENEN = {
       <input class="eingabe" data-feld="name" value="${esc(e.name)}" placeholder="oder selbst eintragen – wird gemerkt" aria-label="Name der Einnahme">` : '';
     return sheet(`${eintragenWahl(e.art)}
       ${e.unbekannt ? offenKasten(e, aus) : `<div class="betrag-gross ${aus ? 'minus' : 'plus'}"><span>${aus ? '−' : '+'}</span><input id="et-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" value="${esc(e.betragText)}" placeholder="0" aria-label="Betrag in Euro"><span>€</span></div>${OFFEN_LINK}`}
-      ${aus ? `<div class="label">Kategorie</div><div class="chips">${kats || '<span class="klein">Noch keine Budgets angelegt.</span>'}</div>${orte}${e.unbekannt ? '' : teilenHtml(e) + aufteilenHtml(e, e.kategorieId, e.betragText)}` : namen}
+      ${aus ? `<div class="label">Kategorie</div><div class="chips">${kats || '<span class="klein">Noch keine Budgets angelegt.</span>'}</div>${orte}${e.unbekannt ? '' : teilenHtml(e) + aufteilenHtml(e, e.kategorieId, e.betragText) + tagsHtml(e)}` : namen}
       <div class="feld"><label for="et-datum">Datum</label><input id="et-datum" class="eingabe" type="date" data-feld="datum" value="${esc(e.datum)}"></div>
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="et-speichern">${aus ? 'Ausgabe buchen' : 'Einnahme eintragen'}</button></div>`, 'Eintragen');
@@ -2122,6 +2170,7 @@ const EBENEN = {
       <div class="feld"><label for="vs-ort">Wo?</label><input id="vs-ort" class="eingabe" data-feld="ort" value="${esc(e.ort)}" placeholder="z. B. Edeka"></div>
       <div class="label">Kategorie</div><div class="chips">${budgetKats().map((k) => `<button class="chip" data-a="et-kat" data-wert="${esc(k.id)}" aria-pressed="${e.kategorieId === k.id}">${esc(mitEmoji(k) + k.name)}</button>`).join('')}</div>
       ${aufteilenHtml(e, e.kategorieId, e.betragText)}
+      ${tagsHtml(e)}
       ${doppelt ? `<p class="hinweistext warn-text">Schon gebucht? Es gibt bereits ${R.euro(doppelt.betrag)} in ${esc(dk ? dk.name : 'einer Kategorie')} am ${Number(doppelt.zeit.slice(8, 10))}.${Number(doppelt.zeit.slice(5, 7))}. Dann „Ignorieren“.</p>` : ''}
       <details class="vs-text"><summary>Originale Benachrichtigung</summary><p>${esc(v.text || '')}</p></details>
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
@@ -2186,7 +2235,7 @@ const EBENEN = {
     const liste = R.buchungenIm(z.daten, s, k.id).slice().sort((a, b) => b.zeit.localeCompare(a.zeit));
     const aus = R.ausgegebenIm(z.daten, s, k.id); const b = Number(k.budget) || 0; const ueber = b > 0 && aus > b;
     const stand = b ? (ueber ? `<span class="warn-text">${R.euroRund(aus - b)} mehr als geplant</span>` : `noch ${R.euroRund(b - aus)}`) : 'ohne Budget';
-    const zeilen = liste.map((x) => `<button class="posten" data-a="buchung" data-id="${esc(x.id)}" aria-label="Buchung ${esc(x.ort || '')} ändern"><span class="t"><span class="n">${esc(x.ort || 'ohne Ort')}</span><small>${esc(kurzDatum(x.zeit.slice(0, 10)))}${x.gesamt ? ' · geteilt' : ''}</small></span><span class="b">${betragHtml(x, rausZ(x.betrag))}</span>${PFEIL}</button>`).join('');
+    const zeilen = liste.map((x) => `<button class="posten" data-a="buchung" data-id="${esc(x.id)}" aria-label="Buchung ${esc(x.ort || '')} ändern"><span class="t"><span class="n">${esc(x.ort || 'ohne Ort')}</span><small>${esc(kurzDatum(x.zeit.slice(0, 10)))}${x.gesamt ? ' · geteilt' : ''}${x.tags && x.tags.length ? ' · ' + esc(tagsText(x)) : ''}</small></span><span class="b">${betragHtml(x, rausZ(x.betrag))}</span>${PFEIL}</button>`).join('');
     return sheet(`<h2>${esc(mitEmoji(k) + k.name)} im ${esc(monatsName(s))}</h2>
       <div class="bb-summe"><span>Ausgegeben <b>${R.euroRund(aus)}</b>${b ? ` von ${R.euroRund(b)}` : ''}</span><span>${stand}</span></div>
       <button class="knopf haupt" data-a="bb-eintragen" data-kat="${esc(k.id)}">＋ Ausgabe eintragen</button>
@@ -2507,7 +2556,7 @@ const EBENEN = {
       <div class="label">Kategorie</div><div class="chips" id="bh-kats">${kats}</div>
       ${chips ? `<div class="label">${esc(kat.frage || 'Wo?')}</div><div class="chips">${chips}${wahlKnopf('bh-ort', '', 'ohne', !eb.ort, 'class="chip"')}</div>` : ''}
       <div class="feld"><label for="bh-datum">Datum</label><input id="bh-datum" class="eingabe" type="date" data-feld="datum" max="${heute()}" value="${esc(eb.datum || b.zeit.slice(0, 10))}"></div>
-      ${eb.unbekannt ? '' : teilenHtml(eb) + aufteilenHtml(eb, eb.kategorieId || b.kategorieId, eb.betragText)}
+      ${eb.unbekannt ? '' : teilenHtml(eb) + aufteilenHtml(eb, eb.kategorieId || b.kategorieId, eb.betragText) + tagsHtml(eb)}
       ${b.gesamt ? `<button class="schalter" role="switch" aria-checked="${!!eb.zurueckErhalten}" data-a="bh-zurueck"><span class="t">Rückzahlung bekommen<br><span class="klein">${esc((eb.teiltMit || '').trim() || b.teiltMit || 'Die andere Person')} hat dir ${R.euro((teilRechnung(eb) && teilRechnung(eb).rest) || Math.round((b.gesamt - b.betrag) * 100) / 100)} zurückgezahlt</span></span><span class="spur"></span></button>` : ''}
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="knopfreihe"><button class="knopf leise" data-a="buchung-weg" data-id="${esc(b.id)}">Löschen</button><button class="knopf haupt breit" data-a="bh-speichern">Speichern</button></div>`, 'Buchung ändern');
@@ -2924,15 +2973,19 @@ const AKTION = {
     const au = aufteilenRechnung(e, e.kategorieId, e.betragText);
     if (au && au.fehler) { eb.fehler = au.fehler; renderEbenen(); return; }
     const id = D.neueId('b'); const id2 = au ? D.neueId('b') : null; const merk = aufteilenVorher(); const ort = (e.ort || '').trim();
+    const tg = tagsBeimSpeichern(e, ort || v.haendler); const htVorher = kopie(z.daten.einstellungen.haendlerTags || {});
     await D.vorschlaegeEntfernen([v.id]); z.vorschlaege = z.vorschlaege.slice(1);
     const kat = R.kategorie(z.daten, e.kategorieId);
     if (!z.vorschlaege.length) z.ebenen.pop();
     await aendern((d) => {
-      d.buchungen.push({ id, zeit: v.zeit, kategorieId: e.kategorieId, betrag: au ? au.rest : betrag, ort: ort || null, quelle: 'erkannt' });
-      if (au) { d.buchungen.push({ id: id2, zeit: v.zeit, kategorieId: e.teilKat, betrag: au.teil, ort: ort || null, quelle: 'erkannt' }); aufteilenMerken(d, e.kategorieId, e.teilKat, au.teil); }
+      const haupt = { id, zeit: v.zeit, kategorieId: e.kategorieId, betrag: au ? au.rest : betrag, ort: ort || null, quelle: 'erkannt' };
+      if (!au && tg.length) haupt.tags = tg.slice();
+      d.buchungen.push(haupt);
+      if (au) { const zw = { id: id2, zeit: v.zeit, kategorieId: e.teilKat, betrag: au.teil, ort: ort || null, quelle: 'erkannt' }; if (e.tagsBeruehrt && (e.tags || []).length) zw.tags = e.tags.slice(); d.buchungen.push(zw); aufteilenMerken(d, e.kategorieId, e.teilKat, au.teil); }
+      else if (e.tagsBeruehrt) tagsMerken(d, ort, tg);
       if (ort) d.einstellungen.haendlerKategorie = Object.assign({}, d.einstellungen.haendlerKategorie, { [haendlerSchluessel(ort)]: e.kategorieId });
       if (v.haendler && v.haendler !== ort) d.einstellungen.haendlerKategorie = Object.assign({}, d.einstellungen.haendlerKategorie, { [haendlerSchluessel(v.haendler)]: e.kategorieId });
-    }, { text: au ? aufteilenText(e.kategorieId, Object.assign({ ziel: e.teilKat }, au)) : `${kat ? kat.name : 'Ausgabe'}: − ${R.euro(betrag)} gebucht`, rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id && x.id !== id2); if (au) d.einstellungen.aufteilen = merk; } });
+    }, { text: au ? aufteilenText(e.kategorieId, Object.assign({ ziel: e.teilKat }, au)) : `${kat ? kat.name : 'Ausgabe'}: − ${R.euro(betrag)} gebucht`, rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id && x.id !== id2); if (au) d.einstellungen.aufteilen = merk; d.einstellungen.haendlerTags = htVorher; } });
     if (z.vorschlaege.length) AKTION.vorschlaege();
   },
   'er-an': async (el) => {
@@ -3014,6 +3067,7 @@ const AKTION = {
       if (au) {
         const id2 = D.neueId('b'); const merk = aufteilenVorher();
         const teile = [{ id, zeit, kategorieId: e.kategorieId, betrag: au.rest, ort: e.ort || null, quelle: 'app' }, { id: id2, zeit, kategorieId: e.teilKat, betrag: au.teil, ort: e.ort || null, quelle: 'app' }];
+        const tg = e.tagsBeruehrt ? (e.tags || []) : []; if (tg.length) teile[1].tags = tg.slice();
         z.leuchten = { kat: e.kategorieId, bis: Date.now() + 1500 };
         await aendern((d) => { d.buchungen.push(...teile); d.einstellungen.letzteKategorie = e.kategorieId; aufteilenMerken(d, e.kategorieId, e.teilKat, au.teil); },
           { text: aufteilenText(e.kategorieId, Object.assign({ ziel: e.teilKat }, au)), rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id && x.id !== id2); d.einstellungen.aufteilen = merk; } });
@@ -3022,8 +3076,10 @@ const AKTION = {
       const neu = { id, zeit, kategorieId: e.kategorieId, betrag: tr ? tr.mein : betrag, ort: e.ort || null, quelle: 'app' };
       if (tr) Object.assign(neu, { gesamt: tr.gesamt, teiltMit: (e.teiltMit || '').trim() || null, zurueckErhalten: false });
       if (o) neu.offen = o.offen;
+      const tg = tagsBeimSpeichern(e, e.ort); if (tg.length) neu.tags = tg;
+      const htVorher = kopie(z.daten.einstellungen.haendlerTags || {});
       z.leuchten = { kat: e.kategorieId, bis: Date.now() + 1500 };
-      await aendern((d) => { d.buchungen.push(neu); d.einstellungen.letzteKategorie = e.kategorieId; }, { text: o ? `${kat ? kat.name : 'Ausgabe'}: Betrag offen (${R.offenText(o.offen)}) · ${o.offen.zaehlt ? 'zählt mit' : 'zählt nicht'}` : `${kat ? kat.name : 'Ausgabe'}: − ${R.euro(neu.betrag)} gebucht${tr ? ' (dein Anteil)' : ''}`, rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id); } });
+      await aendern((d) => { d.buchungen.push(neu); d.einstellungen.letzteKategorie = e.kategorieId; if (e.tagsBeruehrt) tagsMerken(d, e.ort, tg); }, { text: o ? `${kat ? kat.name : 'Ausgabe'}: Betrag offen (${R.offenText(o.offen)}) · ${o.offen.zaehlt ? 'zählt mit' : 'zählt nicht'}` : `${kat ? kat.name : 'Ausgabe'}: − ${R.euro(neu.betrag)} gebucht${tr ? ' (dein Anteil)' : ''}${tg.length ? ' · ' + tagsText(neu) : ''}`, rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id); d.einstellungen.haendlerTags = htVorher; } });
     } else {
       const name = (e.name || '').trim() || 'Einnahme';
       const id = D.neueId('ein');
@@ -3637,7 +3693,7 @@ const AKTION = {
   },
 
   // Buchungen
-  buchung: (el) => { const b = z.daten.buchungen.find((x) => x.id === el.dataset.id); if (b) oeffne(Object.assign({ art: 'buchung', id: b.id, betragText: b.offen ? '' : R.euro(b.gesamt || b.betrag, false), ort: b.ort || '', kategorieId: b.kategorieId, datum: b.zeit.slice(0, 10), zurueckErhalten: !!b.zurueckErhalten }, teilEntwurf(b), offenEntwurf(b))); },
+  buchung: (el) => { const b = z.daten.buchungen.find((x) => x.id === el.dataset.id); if (b) oeffne(Object.assign({ art: 'buchung', id: b.id, betragText: b.offen ? '' : R.euro(b.gesamt || b.betrag, false), ort: b.ort || '', kategorieId: b.kategorieId, datum: b.zeit.slice(0, 10), zurueckErhalten: !!b.zurueckErhalten, tags: (b.tags || []).slice(), tagsBeruehrt: true }, teilEntwurf(b), offenEntwurf(b))); },
   'bh-kat': (el) => { const eb = oben(); eb.kategorieId = el.dataset.wert; const k = R.kategorie(z.daten, eb.kategorieId); if (eb.ort && !((k && k.chips) || []).includes(eb.ort) && ((R.kategorie(z.daten, (z.daten.buchungen.find((x) => x.id === eb.id) || {}).kategorieId) || {}).chips || []).includes(eb.ort)) eb.ort = ''; haptik('tick'); renderEbenen(); },
   'bh-zurueck': () => { oben().zurueckErhalten = !oben().zurueckErhalten; renderEbenen(); },
   'tl-an': (el) => { const t = oben().entwurf || oben(); const vorher = !!t.geteilt; t.geteilt = el.dataset.wert === '1'; if (!t.anteil) t.anteil = '1/2'; if (t.geteilt && !vorher) t.teilAuf = Date.now(); renderEbenen(); if (t.geteilt && !vorher) { const box = document.querySelector('.teil-box'); if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } },
@@ -3652,6 +3708,28 @@ const AKTION = {
     haptik('tick'); renderEbenen();
     if (t.aufteilen) { const box = document.querySelector('.au-box'); if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   },
+  'au-schnell': () => {
+    const k = aufteilenKontext(oben()); if (!k) return; const g = aufteilenGemerkt(k.haupt); if (!g) return;
+    Object.assign(k.t, { aufteilen: true, geteilt: false, aufteilenAuf: Date.now(), teilKat: g.ziel, teilText: zahlText(g.betraege[0]) });
+    haptik('tick'); renderEbenen();
+  },
+  tag: (el) => {
+    const t = tagsKontext(oben()); if (!t) return; const w = el.dataset.wert;
+    const jetzt = aktiveTags(t);
+    t.tags = jetzt.includes(w) ? jetzt.filter((x) => x !== w) : jetzt.concat([w]); t.tagsBeruehrt = true; t.tagsGeaendert = true;
+    haptik('tick'); renderEbenen();
+  },
+  'tag-plus': () => { const t = tagsKontext(oben()); if (!t) return; t.tagNeu = !t.tagNeu; renderEbenen(); if (t.tagNeu) { const f = document.querySelector('[data-feld="tagText"]'); if (f) f.focus(); } },
+  'tag-neu': async () => {
+    const t = tagsKontext(oben()); if (!t) return;
+    const name = (t.tagText || '').trim().replace(/^#+/, '').slice(0, 24);
+    if (!name) return;
+    const jetzt = aktiveTags(t);
+    t.tags = jetzt.includes(name) ? jetzt : jetzt.concat([name]); t.tagsBeruehrt = true; t.tagsGeaendert = true; t.tagNeu = false; t.tagText = '';
+    if (tagListe().includes(name)) { renderEbenen(); return; }
+    await aendern((d) => { d.einstellungen.tags = tagListe().concat([name]); }, { text: `Tag #${name} angelegt`, haptik: false });
+  },
+  teilenaus: async () => { const aus = !z.daten.einstellungen.teilenAus; await aendern((d) => { if (aus) d.einstellungen.teilenAus = true; else delete d.einstellungen.teilenAus; }, { text: aus ? '„Geteilt mit jemandem“ ausgeblendet' : '„Geteilt mit jemandem“ wird wieder gezeigt', haptik: false }); },
   'au-kat': (el) => { const k = aufteilenKontext(oben()); if (!k) return; k.t.teilKat = el.dataset.wert; haptik('tick'); renderEbenen(); },
   'au-betrag': (el) => { const k = aufteilenKontext(oben()); if (!k) return; k.t.teilText = zahlText(el.dataset.wert); haptik('tick'); renderEbenen(); },
   'tl-anteil': (el) => { haptik('tick'); const t = oben().entwurf || oben(); t.anteil = el.dataset.wert; renderEbenen(); },
@@ -3689,7 +3767,9 @@ const AKTION = {
         b.ort = eb.ort || null; b.kategorieId = neuKat;
         if (eb.datum !== b.zeit.slice(0, 10)) b.zeit = eb.datum + (b.zeit.slice(10) || 'T12:00:00');
         b.betrag = au.rest; delete b.gesamt; delete b.teiltMit; delete b.zurueckErhalten; delete b.offen;
-        d.buchungen.push({ id: id2, zeit: b.zeit, kategorieId: eb.teilKat, betrag: au.teil, ort: b.ort, quelle: b.quelle || 'app' });
+        const zw = { id: id2, zeit: b.zeit, kategorieId: eb.teilKat, betrag: au.teil, ort: b.ort, quelle: b.quelle || 'app' };
+        if ((eb.tags || []).length && eb.tagsGeaendert) zw.tags = eb.tags.slice();
+        d.buchungen.push(zw);
         aufteilenMerken(d, neuKat, eb.teilKat, au.teil);
       }, { text: aufteilenText(neuKat, Object.assign({ ziel: eb.teilKat }, au)), rueckgaengig: (d) => { d.buchungen = d.buchungen.filter((x) => x.id !== id2).map((x) => (x.id === vorher.id ? vorher : x)); d.einstellungen.aufteilen = merk; } });
       return;
@@ -3704,6 +3784,8 @@ const AKTION = {
       if (tr) Object.assign(b, { betrag: tr.mein, gesamt: tr.gesamt, teiltMit: (eb.teiltMit || '').trim() || null, zurueckErhalten: !!eb.zurueckErhalten });
       else { b.betrag = betrag; delete b.gesamt; delete b.teiltMit; delete b.zurueckErhalten; }
       if (o) b.offen = o.offen; else delete b.offen;
+      if ((eb.tags || []).length) b.tags = eb.tags.slice(); else delete b.tags;
+      if (eb.tagsGeaendert) tagsMerken(d, b.ort, eb.tags || []);
     }, { text: o ? `Buchung: Betrag offen (${R.offenText(o.offen)})` : 'Buchung geändert' + (verschoben ? ` · ${verschoben}` : '') });
   },
   'buchung-weg': async (el) => {

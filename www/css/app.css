@@ -857,3 +857,10 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 /* v44: Auf zwei Kategorien aufteilen */
 .au-knopf { width: 100%; margin-top: 10px; justify-content: center; }
 .au-knopf[aria-pressed="true"] { color: var(--akzent); }
+/* v45: Tags und schneller Aufteilen-Vorschlag */
+.mk { display: block; font-size: var(--t-mini); color: var(--akzent); margin-top: 2px; }
+.mk-chip[aria-pressed="true"] { color: var(--akzent); }
+.mk-neu { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.mk-neu .eingabe { flex: 1; }
+.au-schnell-zeile { margin-top: 10px; }
+.au-schnell { width: 100%; justify-content: center; }
