@@ -9,18 +9,22 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v46';
+export const APP_VERSION = 'finanz-v47';
 const NEU_IN_VERSION = [
-  'Abos pausieren: im Abo unter „Mehr“ Monate eintragen oder „3 Monate ab jetzt“. In der Pause wird nichts abgebucht und nichts gezählt',
-  'Abos bekommen einen Zweck (Unterhaltung, Lernen und Arbeit, Alltag). Oben in „Abos“ siehst du die Summe je Zweck',
-  'Kontostand: geplante Ausgaben mit Monat werden jetzt mit abgezogen. Kartenzahlungen der letzten Tage zeigen „noch nicht abgebucht“',
-  'Wochenende: Hinweis, was am Wochenende mit Karte bezahlt wurde und erst Montag oder Dienstag abgebucht wird',
-  'Neu: Zinseszins-Rechner in den Einstellungen',
-  'Einstellungen: Aufteil-Vorschlag („✂ Tabak dabei?“) lässt sich ausschalten',
-  'Aus Version 45: Tags beim Eintragen, z. B. „#unnötig“ für den Kaffee zum Mitnehmen. Eigene Tags mit „＋ Tag“. Die App merkt sich den Tag pro Händler',
-  'Auswertung: Karte „Tags im Monat“ zeigt, wie viel z. B. unnötig war und wo. Im Verlauf findest du sie mit der Suche „#unnötig“',
-  'Schon einmal aufgeteilt (z. B. Tanken und Tabak)? Dann reicht ein Tipp: „✂ Tabak dabei? 8 €“',
-  'Einstellungen: „Geteilt mit jemandem“ lässt sich ausblenden'
+  'Neue Startseite „Geldfluss“: oben die Einnahmen, in der Mitte alles, was reinkommt, darunter vier Ströme – Fixkosten, Konsum, Vermögen und Übrig.',
+  'Einen Strom antippen: Er teilt sich in seine Teile auf. Ein Teil antippen öffnet die Einzelheiten zum Ändern.',
+  'Den Punkt in der Mitte antippen: So verteilt sich dein Geld in diesem Monat.',
+  'Die alte Startseite mit Kacheln gibt es weiter: unten „Zur Übersicht mit Kacheln“ oder in den Einstellungen.',
+  'Budget-Widget in neuen Größen: als eine Zeile (4 × 1) mit + 5 / + 10 oder als einzelne Kachel (1 × 1) – Widget lange drücken und kleiner ziehen.',
+  'Aus Version 46: Abos pausieren: im Abo unter „Mehr“ Monate eintragen oder „3 Monate ab jetzt“. In der Pause wird nichts abgebucht und nichts gezählt',
+  'Aus Version 46: Abos bekommen einen Zweck (Unterhaltung, Lernen und Arbeit, Alltag). Oben in „Abos“ siehst du die Summe je Zweck',
+  'Aus Version 46: Kontostand: geplante Ausgaben mit Monat werden jetzt mit abgezogen. Kartenzahlungen der letzten Tage zeigen „noch nicht abgebucht“',
+  'Aus Version 46: Wochenende: Hinweis, was am Wochenende mit Karte bezahlt wurde und erst Montag oder Dienstag abgebucht wird',
+  'Aus Version 46: Neu: Zinseszins-Rechner in den Einstellungen',
+  'Aus Version 46: Einstellungen: Aufteil-Vorschlag („✂ Tabak dabei?“) lässt sich ausschalten',
+  'Aus Version 46: Auswertung: Karte „Tags im Monat“ zeigt, wie viel z. B. unnötig war und wo. Im Verlauf findest du sie mit der Suche „#unnötig“',
+  'Aus Version 46: Schon einmal aufgeteilt (z. B. Tanken und Tabak)? Dann reicht ein Tipp: „✂ Tabak dabei? 8 €“',
+  'Aus Version 46: Einstellungen: „Geteilt mit jemandem“ lässt sich ausblenden'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -203,7 +207,7 @@ function render() {
   const a = $app();
   if (!a) return;
   if (z.daten) R.monatsBeginn(z.daten); // v43: Monat von Gehalt zu Gehalt
-  a.innerHTML = kopf() + (z.ansicht === 'monat' ? monatAnsicht() : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht())
+  a.innerHTML = kopf() + (z.ansicht === 'monat' ? (gfAn() && !z.bearbeiten ? geldflussAnsicht() : monatAnsicht()) : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht())
     + (z.bearbeiten ? '' : fabHtml());
   renderEbenen();
 }
@@ -362,6 +366,7 @@ function monatTeile(s = z.monat) {
     ${gehaltsmonatSchalter()}
     <button class="schalter" role="switch" aria-checked="${!!z.daten.einstellungen.widgetPfeile}" data-a="widgetpfeile"><span class="t">Kategorie im Widget wechseln<br><span class="klein">‹ › neben dem Namen im Budget-Widget</span></span><span class="spur"></span></button>
     <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.teilenAus}" data-a="teilenaus"><span class="t">„Geteilt mit jemandem“ beim Eintragen zeigen<br><span class="klein">Aus = nur „Auf zwei Kategorien aufteilen“ und Tags</span></span><span class="spur"></span></button>
+    <button class="schalter" role="switch" aria-checked="${gfAn()}" data-a="startansicht" data-wert="${gfAn() ? 'kacheln' : 'fluss'}"><span class="t">Startseite „Geldfluss“<br><span class="klein">aus = Übersicht mit Kacheln wie bisher</span></span><span class="spur"></span></button>
     <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.auSchnellAus}" data-a="auschnellaus"><span class="t">Aufteil-Vorschlag beim Eintragen<br><span class="klein">z. B. „✂ Tabak dabei?“, wenn du eine Kategorie schon einmal aufgeteilt hast</span></span><span class="spur"></span></button>
     <button class="knopf" data-a="auswertung">📊 Auswertung der Ausgaben</button>
     <button class="knopf" data-a="zinseszins">📈 Zinseszins-Rechner</button>
@@ -584,6 +589,109 @@ function monatAnsicht() {
     ${bearbeiten ? `<p class="kachel-tipp">${z.gewaehlt ? 'An den Punkten ziehen: links/rechts = breit oder schmal' + (AUFKLAPPBAR.has(z.gewaehlt) ? ', oben/unten = auf- oder zuklappen' : '') + '.' : 'Kachel antippen, um die Größe zu ändern.'} Lang drücken und ziehen verschiebt · ✕ entfernt</p>` : ''}
     <button class="knopf leise einstellungen-knopf" data-a="bereich" data-wert="einstellungen">${KACHEL_ICON.zahnrad} Einstellungen und Sicherung</button>
     <div class="fab-platz"></div>`;
+}
+
+// ---------- v47: Geldfluss-Startseite (Wunsch Jan 06.12.2026: „das möchte ich als Standard-Ansicht“) ----------
+const GF_FARBEN = ['#7fd6c8', '#c9d27a', '#4f9a8e', '#e7b28a', '#e6a3c4', '#8fb0d6', '#d6a07f', '#a0aba8'];
+const gfAn = () => !(z.daten.einstellungen && z.daten.einstellungen.startAnsicht === 'kacheln');
+function gfDaten(s) {
+  const vorbei = s < heuteYm();
+  const r = R.monatsRechnung(z.daten, s, { vorbei });
+  const stichtag = s === heuteYm() ? heute() : monatEnde(s);
+  const mit = (k) => (k && k.emoji ? k.emoji + ' ' : '');
+  const fix = [];
+  r.gruppen.filter((g) => g.art === 'fix').forEach((g, i) => {
+    const faellig = g.posten.filter((p) => p.zaehlt);
+    fix.push({ name: mit(g.kategorie) + g.name, b: g.summe, farbe: g.farbe || GF_FARBEN[i % GF_FARBEN.length], unter: faellig.map((p) => p.fixkosten.name).slice(0, 4).join(' · ') || 'in diesem Monat nichts fällig', aktion: `data-a="gf-teil" data-wert="${esc(g.kategorie.id)}"` });
+  });
+  r.gruppen.filter((g) => g.art === 'budget' && !g.konsum).forEach((g) => g.posten.forEach((p) => {
+    fix.push({ name: mit(p.kategorie) + p.kategorie.name, b: p.betrag, farbe: p.kategorie.farbe || '#8fb0d6', unter: p.budget ? `${R.euroRund(p.ausgegeben)} von ${R.euroRund(p.budget)} ausgegeben` : `${R.euroRund(p.ausgegeben)} ausgegeben`, aktion: `data-a="budget-blick" data-kat="${esc(p.kategorie.id)}" data-monat="${esc(s)}"` });
+  }));
+  r.konten.filter((k) => k.art === 'extern').forEach((k) => fix.push({ name: k.konto.name, b: k.betrag, farbe: '#d8bc8c', unter: 'Übertrag aufs andere Konto', aktion: `data-a="sparkonto" data-id="${esc(k.konto.id)}"` }));
+  const kg = r.gruppen.find((g) => g.konsum);
+  const konsum = kg ? kg.posten.map((p) => ({ name: mit(p.kategorie) + p.kategorie.name, b: p.budget || p.ausgegeben, farbe: '#c3a6e0', unter: p.budget ? `${R.euroRund(p.ausgegeben)} von ${R.euroRund(p.budget)} ausgegeben` : `${R.euroRund(p.ausgegeben)} ausgegeben · ohne Budget`, rest: p.budget - p.ausgegeben, aktion: `data-a="budget-blick" data-kat="${esc(p.kategorie.id)}" data-monat="${esc(s)}"` })) : [];
+  const verm = r.konten.filter((k) => k.art === 'ruecklage' || k.art === 'sparen').map((k) => {
+    const rk = k.art === 'ruecklage';
+    const stand = rk ? R.ruecklageStand(z.daten, stichtag) : R.sparStand(k.konto, stichtag, z.daten);
+    return { name: (rk ? '🗂️ ' : '') + (k.konto.name || 'Rücklagenkonto'), b: k.betrag, farbe: '#8bb8e8', unter: `Stand ${R.euroRund(stand)}${k.extra ? ` · davon ${R.euroRund(k.extra)} zusätzlich` : ''}`, aktion: rk ? 'data-a="ruecklage"' : `data-a="sparkonto" data-id="${esc(k.konto.id)}"` };
+  });
+  const gehaltB = r.gehaltWert ? r.gehaltWert.betrag : 0;
+  return { r, s, fix, konsum, verm, gehaltB, weitere: Math.max(0, r.einkommen - gehaltB), geschaetzt: !!(r.gehaltWert && r.gehaltWert.geschaetzt),
+    summen: { fix: r.ausgaben + r.extern, konsum: r.konsum, verm: r.zuruecklegen + r.sparen, uebrig: r.frei } };
+}
+function geldflussHtml(s) {
+  const g = gfDaten(s), auf = z.gfAuf || null;
+  const k = 0.02, breite = (b) => (b > 0 ? Math.max(3, b * k) : 0), pc = (x) => (x / 390 * 100).toFixed(3) + '%', f1 = (v) => v.toFixed(1);
+  const flows = [];
+  const fl = (d, w, farbe, aktiv) => { if (w) flows.push(`<path d="${d}" stroke="${farbe}" stroke-width="${f1(w)}" stroke-opacity="${aktiv ? (auf ? 0.85 : 0.55) : 0.1}"/>` + (aktiv ? `<path class="gf-lauf" d="${d}" stroke-width="${f1(Math.max(1.2, w * 0.18))}"/>` : '')); };
+  const CX = 195, DT = 96, DB = 208;
+  const rein = [{ id: 'gehalt', name: g.geschaetzt ? 'Gehalt ≈' : 'Gehalt', b: g.gehaltB, x: 105, aktion: `data-a="gehalt" data-monat="${esc(s)}"` }, { id: 'weitere', name: 'Weitere', b: g.weitere, x: 285, aktion: 'data-a="bereich" data-wert="einnahmen"' }];
+  let sum = rein.reduce((a, n) => a + breite(n.b), 0), x = CX - sum / 2;
+  rein.forEach((n) => { const w = breite(n.b); fl(`M${n.x} 60 C${n.x} 80 ${f1(x + w / 2)} 80 ${f1(x + w / 2)} ${DT + 6}`, w, '#8fd6a0', !auf); x += w; });
+  const u = g.summen.uebrig;
+  const gross = [
+    { id: 'fix', name: 'Fixkosten', b: g.summen.fix, farbe: '#ef9a8f', teile: g.fix },
+    { id: 'konsum', name: 'Konsum', b: g.summen.konsum, farbe: '#c3a6e0', teile: g.konsum },
+    { id: 'verm', name: 'Vermögen', b: g.summen.verm, farbe: '#8bb8e8', teile: g.verm },
+    { id: 'uebrig', name: u >= 0 ? 'Übrig' : 'Fehlt', b: Math.abs(u), farbe: u >= 0 ? '#cfd8d5' : '#ef9a8f' }];
+  gross.forEach((n, i) => { n.x = 15 + i * 92 + 42; n.w = n.id === 'uebrig' && u < 0 ? 0 : breite(n.b); });
+  sum = gross.reduce((a, n) => a + n.w, 0); x = CX - sum / 2;
+  gross.forEach((n) => { fl(`M${f1(x + n.w / 2)} ${DB - 6} C${f1(x + n.w / 2)} 245 ${f1(n.x)} 245 ${f1(n.x)} 280`, n.w, n.farbe, !auf || auf === n.id); x += n.w; });
+  const quelle = gross.find((n) => n.id === auf && n.teile);
+  const teile = quelle ? quelle.teile : [];
+  const RH = 54, RG = 6, Y0 = 370;
+  teile.forEach((t, i) => { t.cy = Y0 + i * (RH + RG) + RH / 2; t.w = breite(t.b); });
+  const tw = teile.reduce((a, t) => a + t.w, 0), rowL = 14 + tw + 10;
+  let cum = 0; teile.slice().reverse().forEach((t) => { t.lx = 14 + cum + t.w / 2; cum += t.w; });
+  if (quelle) { x = quelle.x - tw / 2; teile.slice().reverse().forEach((t) => { t.sx = x + t.w / 2; x += t.w; });
+    teile.forEach((t) => fl(`M${f1(t.sx)} 336 C${f1(t.sx)} 352 ${f1(t.lx)} 346 ${f1(t.lx)} 362 L${f1(t.lx)} ${t.cy - 10} Q${f1(t.lx)} ${t.cy} ${f1(t.lx + 10)} ${t.cy} L${f1(rowL)} ${t.cy}`, t.w, t.farbe, true)); }
+  const hoehe = quelle ? Y0 + teile.length * (RH + RG) + 4 : 360;
+  const reinHtml = rein.map((n) => `<button class="gf-rein ${n.b > 0 ? '' : 'leer'}" ${n.aktion} style="left:${pc(n.x - 58)};width:${pc(116)}" aria-label="${esc(n.name)} ${n.b > 0 ? R.euroRund(n.b) : 'noch nichts'}"><small>${esc(n.name)}</small><b>${n.b > 0 ? '+ ' + R.euroRund(n.b) : 'nichts'}</b></button>`).join('');
+  const grossHtml = gross.map((n) => `<button class="gf-knoten ${auf && auf !== n.id ? 'blass' : ''} ${auf === n.id ? 'auf' : ''}" data-a="${n.id === 'uebrig' ? 'gf-mitte' : 'gf-auf'}" data-wert="${n.id}" style="left:${pc(n.x - 42)};width:${pc(84)};--f:${n.farbe}" aria-expanded="${n.id === 'uebrig' ? 'false' : auf === n.id}" aria-label="${esc(n.name)} ${R.euroRund(n.b)}"><span class="n"><i></i>${esc(n.name)}</span><b class="${n.id === 'uebrig' && u < 0 ? 'minus-zahl' : ''}">${R.euroRund(n.b)}</b><small>${g.r.einkommen > 0 ? Math.round(n.b / g.r.einkommen * 100) + ' %' : ''}</small></button>`).join('');
+  const teilHtml = teile.map((t) => `<button class="gf-teil ${t.b > 0 ? '' : 'leer'}" ${t.aktion} style="left:${pc(rowL)};width:calc(${pc(376 - rowL)});top:${t.cy - RH / 2}px"><span class="l"><b>${esc(t.name)}</b><small>${esc(t.unter)}</small></span><span class="r ${t.b <= 0 ? 'grau-zahl' : quelle.id === 'verm' ? 'spar-zahl' : quelle.id === 'konsum' ? '' : 'minus-zahl'}">${quelle.id === 'konsum' ? (t.rest >= 0 ? 'noch ' + R.euroRund(t.rest) : `<span class="minus-zahl">${R.euroRund(-t.rest)} drüber</span>`) : (t.b > 0 ? (quelle.id === 'verm' ? '+ ' : '− ') + R.euroRund(t.b) : '0 €')}</span></button>`).join('');
+  const leer = quelle && !teile.length ? `<p class="gf-hinweis" style="top:380px">${quelle.id === 'konsum' ? 'Noch kein Konsumkonto eingerichtet (Konten → Konto → „Konsum“).' : 'Hier ist in diesem Monat nichts.'}</p>` : '';
+  return `<section class="gf" style="height:${hoehe}px" aria-label="Geldfluss im ${esc(monatsName(s))}">
+    <svg class="gf-svg" viewBox="0 0 390 ${hoehe}" preserveAspectRatio="none" aria-hidden="true">${flows.join('')}</svg>
+    ${reinHtml}
+    <button class="gf-mitte" data-a="gf-mitte" style="left:${pc(CX - 56)};width:${pc(112)}" aria-label="Rechnung des Monats"><small>REIN</small><b>${R.euroRund(g.r.einkommen)}</b><small>${s < heuteYm() ? 'vorbei' : s > heuteYm() ? 'Plan' : 'diesen Monat'}</small></button>
+    ${grossHtml}
+    ${quelle ? teilHtml + leer : '<p class="gf-hinweis">Tippe auf Fixkosten, Konsum oder Vermögen, um die einzelnen Teile zu sehen.</p>'}
+  </section>`;
+}
+function geldflussAnsicht() {
+  const t = monatTeile(z.monat);
+  const s = t.s;
+  const vk = (z.vorschlaege || []).length && s === heuteYm() ? `<button class="karte vorschlag-karte" data-a="vorschlaege"><span class="vk-glocke">🔔</span><span class="mitte"><b>${z.vorschlaege.length === 1 ? '1 Zahlung erkannt' : z.vorschlaege.length + ' Zahlungen erkannt'} <span class="beta">BETA</span></b><span class="klein">Antippen zum Prüfen und Buchen</span></span>${ICON.rechts}</button>` : '';
+  const gf = s === heuteYm() ? (hinweisAn('gehalt') ? gehaltFrageKarte() : '') + konsumRestKarte() + wochenendKarte() + efFortsetzenKarte() : '';
+  const sk = s === heuteYm() ? sicherungKarte() : '';
+  return t.nav + geldflussHtml(s) + gf + vk + (s === heuteYm() ? kontenJetzt() : '') + sk
+    + `<button class="knopf leise" data-a="startansicht" data-wert="kacheln">Zur Übersicht mit Kacheln</button>
+    <button class="knopf leise einstellungen-knopf" data-a="bereich" data-wert="einstellungen">${KACHEL_ICON.zahnrad} Einstellungen und Sicherung</button>
+    <div class="fab-platz"></div>`;
+}
+function gfRechnungHtml(s) {
+  const g = gfDaten(s), r = g.r, u = g.summen.uebrig;
+  const z1 = (a, b, c, cls, aktion) => `<${aktion ? 'button' : 'div'} class="posten" ${aktion || ''}><span class="t"><span class="n">${esc(a)}</span><small>${esc(b)}</small></span><span class="b ${cls}">${c}</span>${aktion ? PFEIL : ''}</${aktion ? 'button' : 'div'}>`;
+  return `<div class="liste">
+    ${z1('Rein', r.gehaltWert && r.gehaltWert.geschaetzt ? 'Gehalt geschätzt, dazu weitere Einnahmen' : 'Gehalt und weitere Einnahmen', '+ ' + R.euroRund(r.einkommen), 'plus-zahl', 'data-a="bereich" data-wert="einnahmen"')}
+    ${z1('Fixkosten', 'Fixkosten, Budgets vom Girokonto, andere Konten', '− ' + R.euroRund(g.summen.fix), 'minus-zahl', 'data-a="bereich" data-wert="ausgaben"')}
+    ${r.mitKonsum ? z1('Aufs Konsumkonto', 'Dauerauftrag und zusätzlich', '− ' + R.euroRund(g.summen.konsum), 'minus-zahl', 'data-a="bereich" data-wert="konsum"') : ''}
+    ${z1('Vermögen', 'Rücklage und Sparkonten', '− ' + R.euroRund(g.summen.verm), 'minus-zahl', 'data-a="bereich" data-wert="konten"')}
+    ${z1(u >= 0 ? 'Bleibt übrig' : 'Fehlt', 'auf dem Girokonto', `<b>${R.euroRund(Math.abs(u))}</b>`, u >= 0 ? '' : 'minus-zahl')}
+  </div>
+  ${s === heuteYm() ? '<button class="knopf akzent" data-a="kontostand">🏦 Kontostand und was noch abgeht</button>' : ''}
+  <p class="hinweistext">So rechnet „Bleibt übrig“: alles, was reinkommt, minus alles, was vom Girokonto weggeht. Geld auf Spar- und Rücklagenkonten ist nicht weg, es bleibt dein Vermögen.</p>`;
+}
+function gfTeilHtml(katId, s) {
+  const r = R.monatsRechnung(z.daten, s, { vorbei: s < heuteYm() });
+  const g = r.gruppen.find((x) => x.art === 'fix' && x.kategorie.id === katId);
+  if (!g) return '<p class="hinweistext">Nichts gefunden.</p>';
+  const jahr = g.posten.reduce((a, p) => a + p.anteil * 12, 0);
+  const zeilen = g.posten.map((p) => `<button class="posten ${p.zaehlt ? '' : 'grau'}" data-a="fixkosten" data-id="${esc(p.fixkosten.id)}" aria-label="${esc(p.fixkosten.name)} ändern"><span class="t"><span class="n">${esc(p.fixkosten.name)}</span><small>${esc(p.wann)}${p.zaehlt ? '' : ' · nicht in diesem Monat'}${p.ausRuecklage ? ' · aus der Rücklage' : ''}${bankText(p.fixkosten, s)}${planText(p.fixkosten, s)}</small></span><span class="b">${betragHtml(p.fixkosten, rausZ(p.betrag))}</span>${PFEIL}</button>`).join('');
+  return `<section class="karte gf-summe"><div class="gf-summe-zahl"><b>${R.euroRund(g.summe)}</b><small>im ${esc(monatsName(s))} · ≈ ${R.euroRund(jahr)} im Jahr</small></div>
+    <div class="gf-balken">${g.posten.filter((p) => p.zaehlt && p.betrag > 0).map((p, i) => `<span style="flex:${p.betrag};background:${g.farbe || '#ef9a8f'};opacity:${Math.max(0.35, 1 - i * 0.15)}"></span>`).join('')}</div></section>
+    <div class="liste">${zeilen}</div>
+    <p class="hinweistext">Antippen, um Betrag, Abbuchungstag oder „gilt ab“ zu ändern.</p>`;
 }
 
 function breiteKachel(typ, titel, wert, unter, k, zeilen, ziel) {
@@ -2054,6 +2162,8 @@ const EBENEN = {
       <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="vs-speichern">Verschieben</button></div>`, 'Buchungen verschieben');
   },
   kontostand: () => seite('Kontostand', kontostandSeite()),
+  'gf-rechnung': (eb) => seite('So verteilt sich ' + monatsName(eb.monat), gfRechnungHtml(eb.monat)),
+  'gf-teil': (eb) => { const k = R.kategorie(z.daten, eb.kat); return seite(k ? mitEmoji(k) + k.name : 'Fixkosten', gfTeilHtml(eb.kat, eb.monat)); },
   'csv-import': (eb) => seite('Kontoauszug einlesen', csvSeite(eb)),
   'ks-stand': (eb) => {
     const e = eb.entwurf;
@@ -2950,6 +3060,10 @@ const AKTION = {
   ansicht: (el) => { z.bearbeiten = false; z.ansicht = el.dataset.wert; window.scrollTo(0, 0); render(); },
   monat: (el) => { z.monat = R.ymPlus(z.monat, Number(el.dataset.wert)); render(); },
   heute: () => { z.monat = heuteYm(); render(); },
+  'gf-auf': (el) => { z.gfAuf = z.gfAuf === el.dataset.wert ? null : el.dataset.wert; haptik('tick'); render(); },
+  'gf-mitte': () => oeffne({ art: 'gf-rechnung', monat: z.monat }),
+  'gf-teil': (el) => oeffne({ art: 'gf-teil', kat: el.dataset.wert, monat: z.monat }),
+  startansicht: (el) => aendern((d) => { d.einstellungen.startAnsicht = el.dataset.wert === 'kacheln' ? 'kacheln' : 'fluss'; }, { text: el.dataset.wert === 'kacheln' ? 'Startseite: Kacheln' : 'Startseite: Geldfluss', haptik: false }),
   'zu-monat': (el) => { z.monat = el.dataset.wert; z.ansicht = 'monat'; window.scrollTo(0, 0); render(); },
   bereich: (el) => oeffne({ art: 'bereich', typ: el.dataset.wert }),
   'abo-neu': () => { AKTION['fixkosten-neu']({ dataset: { kat: R.kategorie(z.daten, 'abos') ? 'abos' : '' } }); const e = oben().entwurf; e.abo = true; oben().mehr = true; renderEbenen(); },

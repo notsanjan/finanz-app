@@ -873,3 +873,42 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 .zz-balken{display:flex;height:12px;border-radius:6px;background:rgba(127,127,127,.15);overflow:hidden}
 .zz-ein{background:#4f9a8e}.zz-zi{background:#c9d27a}
 .zz-w{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* v47: Geldfluss-Startseite */
+.gf { position: relative; width: 100%; max-width: 430px; margin: 4px auto 8px; }
+.gf-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.gf-svg path { fill: none; }
+.gf-svg .gf-lauf { stroke: #fff; stroke-opacity: .3; stroke-dasharray: 3 13; animation: gf-fliessen 1.6s linear infinite; }
+@keyframes gf-fliessen { to { stroke-dashoffset: -32; } }
+@media (prefers-reduced-motion: reduce) { .gf-svg .gf-lauf { animation: none; } }
+.gf button { position: absolute; box-sizing: border-box; border: 1px solid var(--rand-mittel); background: var(--karte); color: var(--text); font-family: inherit; padding: 0; }
+.gf button:active { background: var(--flaeche-fenster); }
+.gf-rein { top: 12px; height: 48px; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.gf-rein small { font-size: var(--t-mini); color: var(--grau); }
+.gf-rein b { font-size: 16px; font-weight: 600; color: #8fd6a0; }
+.gf-rein.leer { border-style: dashed; opacity: .55; }
+.gf-rein.leer b { color: var(--grau); font-weight: 500; }
+.gf-mitte { top: 96px; aspect-ratio: 1; height: 112px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: radial-gradient(circle at 50% 35%, #2a3236, var(--karte)) !important; box-shadow: 0 0 0 8px rgba(143, 214, 160, .06); }
+.gf-mitte small { font-size: 11px; letter-spacing: .08em; color: var(--grau); }
+.gf-mitte b { font-size: 24px; font-weight: 300; }
+.gf-knoten { top: 280px; height: 56px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; transition: opacity .2s; }
+.gf-knoten .n { font-size: 13px; color: #cfd8d5; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.gf-knoten .n i { width: 8px; height: 8px; border-radius: 4px; background: var(--f); }
+.gf-knoten b { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.gf-knoten small { font-size: 11px; color: var(--grau); }
+.gf-knoten.blass { opacity: .35; }
+.gf-knoten.auf { border: 2px solid var(--f); }
+.gf-teil { height: 54px; border-radius: 14px; display: flex !important; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px !important; text-align: left; }
+.gf-teil .l { min-width: 0; display: flex; flex-direction: column; }
+.gf-teil .l b { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gf-teil .l small { font-size: 12px; color: var(--grau); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gf-teil .r { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.gf-teil .spar-zahl { color: #8bb8e8; }
+.gf-teil.leer { opacity: .55; border-style: dashed; }
+.gf-hinweis { position: absolute; left: 24px; right: 24px; top: 352px; margin: 0; text-align: center; font-size: 14px; color: var(--grau); line-height: 1.5; }
+.gf-summe { display: flex; flex-direction: column; gap: 10px; }
+.gf-summe-zahl { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.gf-summe-zahl b { font-size: 32px; font-weight: 300; }
+.gf-summe-zahl small { font-size: var(--t-label); color: var(--grau); text-align: right; }
+.gf-balken { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--flaeche-2); }
+.gf-teil .grau-zahl { color: var(--grau); font-weight: 500; }

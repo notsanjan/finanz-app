@@ -104,6 +104,8 @@ object Widgets {
     fun budgetZeichnen(ctx: Context, m: AppWidgetManager, id: Int) {
         val ansicht: RemoteViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RemoteViews(mapOf(
+                SizeF(40f, 40f) to budgetKurzAnsicht(ctx, id, true),
+                SizeF(200f, 40f) to budgetKurzAnsicht(ctx, id, false),
                 SizeF(100f, 100f) to budgetAnsicht(ctx, id, true),
                 SizeF(240f, 230f) to budgetAnsicht(ctx, id, false)
             ))
@@ -111,9 +113,87 @@ object Widgets {
             val o: Bundle = m.getAppWidgetOptions(id)
             val breite = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
             val hoehe = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 250)
-            budgetAnsicht(ctx, id, breite < 240 || hoehe < 230)
+            when {
+                hoehe < 100 -> budgetKurzAnsicht(ctx, id, breite < 200)
+                else -> budgetAnsicht(ctx, id, breite < 240 || hoehe < 230)
+            }
         }
         m.updateAppWidget(id, ansicht)
+    }
+
+    /** v47: eine Zeile (4 × 1) oder eine Kachel (1 × 1). */
+    private fun budgetKurzAnsicht(ctx: Context, id: Int, mini: Boolean): RemoteViews {
+        val v = RemoteViews(ctx.packageName, if (mini) R.layout.widget_budget_mini else R.layout.widget_budget_zeile)
+        val daten = Speicher.lesen(ctx)
+        val kat = if (daten != null) Logik.kategorie(daten, WidgetZustand.kategorie(ctx, id)) else null
+        if (daten == null || kat == null) {
+            if (!mini) v.setTextViewText(R.id.name, "Finanzen")
+            v.setTextViewText(R.id.rest, if (daten == null) "App öffnen" else "wählen")
+            v.setImageViewBitmap(R.id.balken, balken(0.0, 0.0, 0.0))
+            if (!mini) for (b in intArrayOf(R.id.schritte, R.id.aktion, R.id.gebucht)) v.setViewVisibility(b, View.GONE)
+            v.setOnClickPendingIntent(R.id.wurzel, if (daten == null) appOeffnen(ctx, 1) else einrichten(ctx, id))
+            return v
+        }
+        val ym = Logik.aktuellePeriode(daten)
+        val ausgegeben = Logik.ausgegebenIm(daten, ym, kat.getString("id"))
+        val budget = kat.optDouble("budget", 0.0)
+        val vorl = if (mini) 0 else WidgetZustand.vorlaeufig(ctx, id)
+        val emoji = kat.optString("emoji", "").takeIf { it.isNotBlank() && it != "null" }
+        if (emoji != null) {
+            v.setViewVisibility(R.id.symbol, View.GONE); v.setViewVisibility(R.id.symbolEmoji, View.VISIBLE); v.setTextViewText(R.id.symbolEmoji, emoji)
+        } else {
+            v.setViewVisibility(R.id.symbol, View.VISIBLE); v.setViewVisibility(R.id.symbolEmoji, View.GONE); v.setImageViewResource(R.id.symbol, symbol(kat.optString("symbol")))
+        }
+        val rest = budget - ausgegeben - vorl
+        val restText = when {
+            budget <= 0 -> "− " + Logik.euro(ausgegeben + vorl)
+            rest >= 0 -> (if (mini) "" else "noch ") + Logik.euro(rest)
+            else -> Logik.euro(-rest) + (if (mini) " drüber" else " mehr als geplant")
+        }
+        v.setTextViewText(R.id.rest, restText)
+        v.setTextColor(R.id.rest, if (budget > 0 && rest < 0 || budget <= 0 && ausgegeben + vorl > 0) ROT else 0xFFEEF2F0.toInt())
+        v.setImageViewBitmap(R.id.balken, balken(budget, ausgegeben, vorl.toDouble()))
+        val eintragen = PendingIntent.getActivity(ctx, 700000 + id, Kurzbefehle.eintragenIntent(ctx, kat.getString("id")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (mini) {
+            v.setContentDescription(R.id.wurzel, kat.optString("name") + ": " + restText + ". Antippen zum Eintragen.")
+            v.setOnClickPendingIntent(R.id.wurzel, eintragen)
+            return v
+        }
+        var phase = WidgetZustand.phase(ctx, id)
+        val letzteId = WidgetZustand.letzte(ctx, id)
+        val letzte = if (letzteId != null) Logik.buchungFinden(daten, letzteId) else null
+        if (letzte == null && phase == "gebucht") phase = ""
+        val hatVorl = vorl > 0
+        val zeigeGebucht = phase == "gebucht" && letzte != null && !hatVorl
+        v.setTextViewText(R.id.name, when {
+            hatVorl -> kat.optString("name") + " · dazu " + Logik.euro(vorl.toDouble())
+            zeigeGebucht && letzte != null -> rotBetrag("− " + Logik.euro(letzte.optDouble("betrag")) + " gebucht", "− " + Logik.euro(letzte.optDouble("betrag")))
+            budget > 0 -> kat.optString("name") + " · Budget " + Logik.euro(budget)
+            else -> kat.optString("name")
+        })
+        v.setOnClickPendingIntent(R.id.kopf, appOeffnen(ctx, 2))
+        v.setOnClickPendingIntent(R.id.betragbereich, eintragen)
+        val alle = mutableListOf<Int>()
+        val arr = kat.optJSONArray("schritte")
+        if (arr != null) for (i in 0 until arr.length()) alle.add(arr.optInt(i))
+        val schritte = alle.filter { it > 0 }.take(2).ifEmpty { listOf(5, 10) }
+        for ((i, kid) in intArrayOf(R.id.s1, R.id.s2).withIndex()) {
+            if (i < schritte.size) {
+                v.setViewVisibility(kid, View.VISIBLE)
+                v.setTextViewText(kid, "+ " + schritte[i])
+                v.setContentDescription(kid, "${schritte[i]} Euro mehr")
+                v.setOnClickPendingIntent(kid, aktion(ctx, id, "schritt", schritte[i].toString(), 10 + i))
+            } else v.setViewVisibility(kid, View.GONE)
+        }
+        v.setViewVisibility(R.id.schritte, if (hatVorl || zeigeGebucht) View.GONE else View.VISIBLE)
+        v.setViewVisibility(R.id.aktion, if (hatVorl) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.buchen, Logik.euro(vorl.toDouble()) + " buchen")
+        v.setOnClickPendingIntent(R.id.abbrechen, aktion(ctx, id, "abbrechen", "", 20))
+        v.setOnClickPendingIntent(R.id.buchen, aktion(ctx, id, "buchen", "", 21))
+        v.setViewVisibility(R.id.gebucht, if (zeigeGebucht) View.VISIBLE else View.GONE)
+        v.setOnClickPendingIntent(R.id.rueck1, aktion(ctx, id, "rueckgaengig", "", 30))
+        v.setOnClickPendingIntent(R.id.fertig, aktion(ctx, id, "ueberspringen", "", 49))
+        return v
     }
 
     private fun budgetAnsicht(ctx: Context, id: Int, klein: Boolean): RemoteViews {

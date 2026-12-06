@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v47: Budget-Widget in einer Zeile (4 × 1). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wurzel" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/widget_hg"
+    android:paddingLeft="12dp" android:paddingRight="8dp" android:paddingTop="6dp" android:paddingBottom="6dp">
+
+    <FrameLayout android:id="@+id/kopf" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/symbol_hg">
+        <ImageView android:id="@+id/symbol" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="7dp" android:src="@drawable/ic_wagen" android:contentDescription="@null"/>
+        <TextView android:id="@+id/symbolEmoji" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textSize="16sp" android:includeFontPadding="false" android:visibility="gone"/>
+    </FrameLayout>
+
+    <LinearLayout android:id="@+id/betragbereich" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="10dp" android:orientation="vertical">
+        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Lebensmittel" android:textColor="#B7C1BE" android:textSize="13sp" android:fontFamily="@font/barlow_regular" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/rest" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="noch 143 €" android:textColor="#EEF2F0" android:textSize="19sp" android:fontFamily="@font/barlow_semibold" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false"/>
+        <ImageView android:id="@+id/balken" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="4dp" android:scaleType="fitXY" android:contentDescription="@null"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/schritte" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginLeft="8dp">
+        <TextView android:id="@+id/s1" android:layout_width="52dp" android:layout_height="44dp" android:background="@drawable/knopf" android:gravity="center" android:text="+ 5" android:textColor="#EEF2F0" android:textSize="16sp" android:fontFamily="@font/barlow_semibold" android:maxLines="1"/>
+        <TextView android:layout_width="6dp" android:layout_height="1dp"/>
+        <TextView android:id="@+id/s2" android:layout_width="52dp" android:layout_height="44dp" android:background="@drawable/knopf" android:gravity="center" android:text="+ 10" android:textColor="#EEF2F0" android:textSize="16sp" android:fontFamily="@font/barlow_semibold" android:maxLines="1"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/aktion" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginLeft="8dp" android:visibility="gone">
+        <TextView android:id="@+id/abbrechen" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/knopf_leise" android:gravity="center" android:text="✕" android:textColor="#B7C1BE" android:textSize="16sp" android:contentDescription="Abbrechen"/>
+        <TextView android:layout_width="6dp" android:layout_height="1dp"/>
+        <TextView android:id="@+id/buchen" android:layout_width="wrap_content" android:layout_height="44dp" android:background="@drawable/knopf_haupt" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="15 € buchen" android:textColor="#FFFFFF" android:textSize="15sp" android:fontFamily="@font/barlow_semibold" android:maxLines="1"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/gebucht" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginLeft="8dp" android:visibility="gone">
+        <TextView android:id="@+id/rueck1" android:layout_width="wrap_content" android:layout_height="44dp" android:background="@drawable/knopf_leise" android:gravity="center" android:paddingLeft="10dp" android:paddingRight="10dp" android:text="Rückgängig" android:textColor="#7FD6C8" android:textSize="14sp" android:fontFamily="@font/barlow_semibold"/>
+        <TextView android:layout_width="6dp" android:layout_height="1dp"/>
+        <TextView android:id="@+id/fertig" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/knopf" android:gravity="center" android:text="OK" android:textColor="#EEF2F0" android:textSize="14sp" android:fontFamily="@font/barlow_semibold"/>
+    </LinearLayout>
+</LinearLayout>
