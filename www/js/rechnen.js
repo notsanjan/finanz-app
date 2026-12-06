@@ -156,7 +156,19 @@ export function laeuftIm(fk, s) {
 // v43: Datum der Abbuchung, die zum Monat s gehört (bei „Monat von Gehalt zu Gehalt“ ggf. im Kalender-Vormonat)
 export function abbuchungsDatum(fk, s) { return datumIm(s, fk.tag || 1); }
 export function wirdAbgebuchtIm(fk, s) {
-  return laeuftIm(fk, s) && abbuchungsMonate(fk).includes(ymTeile(ymAus(abbuchungsDatum(fk, s))).monat);
+  const m = ymAus(abbuchungsDatum(fk, s));
+  return laeuftIm(fk, s) && !pausiertIm(fk, m) && abbuchungsMonate(fk).includes(ymTeile(m).monat);
+}
+// v46: Abo pausieren – fk.pause = { von: "2026-12", bis: "2027-02" } (Kalendermonate der Abbuchung, beide einschließlich)
+export function pausiertIm(fk, m) {
+  const p = fk && fk.pause;
+  return !!(p && p.von && p.bis && m >= p.von && m <= p.bis);
+}
+// Läuft gerade eine Pause (oder kommt eine)? { von, bis, jetzt } oder null
+export function pauseInfo(fk, heuteYm) {
+  const p = fk && fk.pause;
+  if (!p || !p.von || !p.bis || p.bis < heuteYm) return null;
+  return { von: p.von, bis: p.bis, jetzt: p.von <= heuteYm };
 }
 
 // Abbuchungstag im Monat s (31. im Februar → letzter Tag)
@@ -848,3 +860,38 @@ export function schuldOffen(sch) {
 }
 export function schuldGesamt(sch) { return (Number(sch.betrag) || 0) + (sch.bewegungen || []).filter((b) => b.art === 'dazu').reduce((a, b) => a + (Number(b.betrag) || 0), 0); }
 export function schuldenOffen(daten) { return (daten.schulden || []).reduce((a, x) => a + Math.max(0, schuldOffen(x)), 0); }
+
+// ---------- v46: Zinseszins ----------
+// Startbetrag + monatliche Rate, Zins p. a. monatlich gutgeschrieben (Zinssatz/12). Liefert Jahreswerte.
+export function zinseszins({ start = 0, rate = 0, zins = 0, jahre = 10 }) {
+  const r = (Number(zins) || 0) / 100 / 12;
+  let wert = Number(start) || 0, eingezahlt = wert;
+  const liste = [{ jahr: 0, wert, eingezahlt }];
+  const n = Math.max(0, Math.min(60, Math.round(Number(jahre) || 0)));
+  for (let j = 1; j <= n; j++) {
+    for (let m = 0; m < 12; m++) { wert = wert * (1 + r) + (Number(rate) || 0); eingezahlt += Number(rate) || 0; }
+    liste.push({ jahr: j, wert: Math.round(wert * 100) / 100, eingezahlt: Math.round(eingezahlt * 100) / 100 });
+  }
+  const ende = liste[liste.length - 1];
+  return { liste, wert: ende.wert, eingezahlt: ende.eingezahlt, zinsen: Math.round((ende.wert - ende.eingezahlt) * 100) / 100 };
+}
+
+// ---------- v46: Noch nicht abgebucht ----------
+// Kartenzahlungen kommen meist 1–2 Bankarbeitstage später aufs Konto. Was am Wochenende oder Feiertag bezahlt wurde,
+// bucht die Bank frühestens am nächsten Bankarbeitstag ab, oft erst einen Tag danach.
+export function spaetestensGebucht(datum) {
+  const erst = bankTag(datum);
+  const d = new Date(erst + 'T12:00:00'); d.setDate(d.getDate() + 1);
+  return bankTag(isoTag(d));
+}
+export function nochNichtAbgebucht(daten, heute) {
+  const ab = new Date(heute + 'T12:00:00'); ab.setDate(ab.getDate() - 6);
+  const von = isoTag(ab);
+  return (daten.buchungen || []).filter((b) => {
+    const d = (b.zeit || '').slice(0, 10);
+    return d && d >= von && d <= heute && !b.offen && (Number(b.betrag) || 0) > 0 && spaetestensGebucht(d) >= heute && (d < heute || !istBankTag(d));
+  }).map((b) => ({ buchung: b, datum: b.zeit.slice(0, 10), betrag: Number(b.betrag) || 0, wochenende: !istBankTag(b.zeit.slice(0, 10)), bis: spaetestensGebucht(b.zeit.slice(0, 10)) }));
+}
+
+// ---------- v46: Wofür ist ein Abo? ----------
+export const ABO_ZWECK = { unterhaltung: 'Unterhaltung', lernen: 'Lernen und Arbeit', alltag: 'Alltag' };

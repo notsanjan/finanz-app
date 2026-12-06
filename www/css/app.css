@@ -864,3 +864,12 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 .mk-neu .eingabe { flex: 1; }
 .au-schnell-zeile { margin-top: 10px; }
 .au-schnell { width: 100%; justify-content: center; }
+
+/* v46: Zinseszins */
+.zz-legende{display:flex;gap:16px;font-size:var(--t-mini);color:var(--gedaempft);margin:8px 0 4px}
+.zz-legende i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.zz-zeile{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 0;font-size:var(--t-klein,14px)}
+.zz-j{color:var(--gedaempft)}
+.zz-balken{display:flex;height:12px;border-radius:6px;background:rgba(127,127,127,.15);overflow:hidden}
+.zz-ein{background:#4f9a8e}.zz-zi{background:#c9d27a}
+.zz-w{font-variant-numeric:tabular-nums;white-space:nowrap}

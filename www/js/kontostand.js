@@ -2,7 +2,7 @@
 // Gespeichert wird nur der Stand, den Jan einträgt (oder den eine CSV-Datei liefert):
 //   daten.eingangskonto = { name, stand, standDatum: "2026-11-19", standZeit: ISO }
 // Alles andere wird gerechnet: Stand + Einnahmen − Fixkosten − Daueraufträge − Buchungen, die nicht vom
-// Konsumkonto bezahlt werden. Nicht drin: geplante Ausgaben, Schulden, Konsum-Ausgaben.
+// Konsumkonto bezahlt werden. v46: geplante Ausgaben mit Monat sind drin. Nicht drin: Schulden, Konsum-Ausgaben.
 import * as R from './rechnen.js';
 
 const rund = (x) => Math.round(x * 100) / 100;
@@ -102,7 +102,7 @@ export function bewegungen(daten, bis) {
     if (k && R.istKonsum(daten, k, kk)) continue;
     const d = b.zeit.slice(0, 10);
     if (d > bis || !nachStand(ek, d, b.zeit)) continue;
-    dazu(d, -(Number(b.betrag) || 0), b.ort || (k ? k.name : 'Ausgabe'), 'buchung', { buchungId: b.id });
+    dazu(d, -(Number(b.betrag) || 0), b.ort || (k ? k.name : 'Ausgabe'), 'buchung', { buchungId: b.id, bankBis: R.spaetestensGebucht(d) });
   }
   // Einnahmen zuerst, dann Abbuchungen (Gehalt kommt meist früh am Tag)
   const rang = (x) => (x.betrag > 0 ? 0 : 1);
@@ -151,13 +151,30 @@ export function vorschau(daten, heute) {
     const rest = offeneBudgets(daten, s).reduce((a, x) => a + x.rest, 0);
     if (rest > 0) budgets.push({ datum: tag, betrag: -rund(rest), text: 'Noch offen in Budgets', art: 'budget', geschaetzt: true, monat: s });
   }
+  // v46: geplante Ausgaben (Wünsche mit Monat) – am Monatsanfang, im laufenden Monat heute; vom Konsumkonto bezahlte nicht.
+  // Bei einer Budget-Kategorie zählt nur, was über den noch offenen Rest hinausgeht (der Rest ist oben schon abgezogen).
+  const kk = R.konsumKonto(daten);
+  for (const w of R.offeneWuensche(daten)) {
+    if (!w.monat) continue;
+    const k = w.kategorieId ? R.kategorie(daten, w.kategorieId) : null;
+    if (k && R.istKonsum(daten, k, kk)) continue;
+    const tag = w.monat <= p0 ? heute : R.zeitraum(w.monat).von;
+    if (tag > bis) continue;
+    let betrag = R.preisBis(w);
+    if (k && k.art === 'budget') {
+      const off = offeneBudgets(daten, w.monat <= p0 ? p0 : w.monat).find((x) => x.kategorie.id === k.id);
+      const mitGezaehlt = w.monat <= R.ymPlus(p0, 1) ? (off ? off.rest : 0) : 0;
+      betrag = Math.max(0, betrag - mitGezaehlt);
+    }
+    if (betrag > 0.004) budgets.push({ datum: tag, betrag: -rund(betrag), text: 'Geplant: ' + w.name, art: 'geplant', geschaetzt: true, wunschId: w.id });
+  }
   const liste = alle.concat(budgets).sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : (a.betrag > 0 ? 0 : 1) - (b.betrag > 0 ? 0 : 1)));
   let stand = Number(ek.stand) || 0;
   let standHeute = stand;
   for (const x of liste) {
     stand = rund(stand + x.betrag);
     x.stand = stand;
-    x.vorbei = x.datum <= heute && x.art !== 'budget';
+    x.vorbei = x.datum <= heute && x.art !== 'budget' && x.art !== 'geplant';
     if (x.vorbei) standHeute = stand;
   }
   const zukunft = liste.filter((x) => !x.vorbei);

@@ -9,9 +9,15 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v45';
+export const APP_VERSION = 'finanz-v46';
 const NEU_IN_VERSION = [
-  'Neu: Tags beim Eintragen, z. B. „#unnötig“ für den Kaffee zum Mitnehmen. Eigene Tags mit „＋ Tag“. Die App merkt sich den Tag pro Händler',
+  'Abos pausieren: im Abo unter „Mehr“ Monate eintragen oder „3 Monate ab jetzt“. In der Pause wird nichts abgebucht und nichts gezählt',
+  'Abos bekommen einen Zweck (Unterhaltung, Lernen und Arbeit, Alltag). Oben in „Abos“ siehst du die Summe je Zweck',
+  'Kontostand: geplante Ausgaben mit Monat werden jetzt mit abgezogen. Kartenzahlungen der letzten Tage zeigen „noch nicht abgebucht“',
+  'Wochenende: Hinweis, was am Wochenende mit Karte bezahlt wurde und erst Montag oder Dienstag abgebucht wird',
+  'Neu: Zinseszins-Rechner in den Einstellungen',
+  'Einstellungen: Aufteil-Vorschlag („✂ Tabak dabei?“) lässt sich ausschalten',
+  'Aus Version 45: Tags beim Eintragen, z. B. „#unnötig“ für den Kaffee zum Mitnehmen. Eigene Tags mit „＋ Tag“. Die App merkt sich den Tag pro Händler',
   'Auswertung: Karte „Tags im Monat“ zeigt, wie viel z. B. unnötig war und wo. Im Verlauf findest du sie mit der Suche „#unnötig“',
   'Schon einmal aufgeteilt (z. B. Tanken und Tabak)? Dann reicht ein Tipp: „✂ Tabak dabei? 8 €“',
   'Einstellungen: „Geteilt mit jemandem“ lässt sich ausblenden'
@@ -356,7 +362,9 @@ function monatTeile(s = z.monat) {
     ${gehaltsmonatSchalter()}
     <button class="schalter" role="switch" aria-checked="${!!z.daten.einstellungen.widgetPfeile}" data-a="widgetpfeile"><span class="t">Kategorie im Widget wechseln<br><span class="klein">‹ › neben dem Namen im Budget-Widget</span></span><span class="spur"></span></button>
     <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.teilenAus}" data-a="teilenaus"><span class="t">„Geteilt mit jemandem“ beim Eintragen zeigen<br><span class="klein">Aus = nur „Auf zwei Kategorien aufteilen“ und Tags</span></span><span class="spur"></span></button>
+    <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.auSchnellAus}" data-a="auschnellaus"><span class="t">Aufteil-Vorschlag beim Eintragen<br><span class="klein">z. B. „✂ Tabak dabei?“, wenn du eine Kategorie schon einmal aufgeteilt hast</span></span><span class="spur"></span></button>
     <button class="knopf" data-a="auswertung">📊 Auswertung der Ausgaben</button>
+    <button class="knopf" data-a="zinseszins">📈 Zinseszins-Rechner</button>
     <button class="knopf" data-a="gehaltsrechner">🧮 DRK-Gehaltsrechner</button>
     <div class="zwei"><button class="knopf" data-a="ds-abr">📄 Abrechnung einlesen</button><button class="knopf" data-a="ds-pdf">📄 Monatsübersicht</button></div>
     <div class="zwei"><button class="knopf" data-a="kontostand">🏦 Kontostand</button><button class="knopf" data-a="csv">📥 Kontoauszug (CSV)</button></div>
@@ -531,7 +539,7 @@ function monatAnsicht() {
       return breiteKachel('schulden', 'Schulden', l.length ? `<span class="minus-zahl">− ${R.euroRund(summe)}</span><small> offen</small>` : '<span>–</span>', l.length ? `bei ${l.length === 1 ? '1 Person' : l.length + ' Personen'} · zählt nicht in „Bleibt übrig“` : 'keine offenen Schulden', k, zeilen || '<div class="mini-leer">Keine offenen Schulden.</div>');
     },
     abos: (k) => {
-      const abos = aboListe(s).filter((x) => x.laeuft);
+      const abos = aboListe(s).filter((x) => x.laeuft && !(x.pause && x.pause.jetzt));
       const monat = abos.reduce((a, x) => a + x.proMonat, 0);
       const zeilen = abos.slice(0, 8).map((x) => `<button class="mini-zeile" data-a="fixkosten" data-id="${esc(x.f.id)}"><span>${esc(x.f.name)}</span>${x.f.offen ? offenZahl(x.f) : `<span class="minus-zahl">− ${R.euro(Math.round(x.proMonat * 100) / 100)}</span>`}</button>`).join('');
       return breiteKachel('abos', 'Abos', `<span class="minus-zahl">− ${R.euroRund(monat)}</span><small> pro Monat</small>`, `${abos.length === 1 ? '1 Abo' : abos.length + ' Abos'} · ${rausSatz(monat * 12, true)} im Jahr`, k, zeilen || '<div class="mini-leer">Noch keine Abos.</div>');
@@ -570,7 +578,7 @@ function monatAnsicht() {
     : `<button class="knopf klein rund leise" style="width:36px" data-a="bearbeiten-an" aria-label="Übersicht bearbeiten">${ICON.stift}</button>`}</div>`;
   const dazu = bearbeiten ? `<button class="kachel kachel-neu" data-a="kachel-katalog" aria-label="Kachel hinzufügen">${ICON.plus}<span>Kachel hinzufügen</span></button>` : '';
   const vk = (z.vorschlaege || []).length && !bearbeiten && z.monat === heuteYm() ? `<button class="karte vorschlag-karte" data-a="vorschlaege"><span class="vk-glocke">🔔</span><span class="mitte"><b>${z.vorschlaege.length === 1 ? '1 Zahlung erkannt' : z.vorschlaege.length + ' Zahlungen erkannt'} <span class="beta">BETA</span></b><span class="klein">Antippen zum Prüfen und Buchen</span></span>${ICON.rechts}</button>` : '';
-  const gf = (!bearbeiten && z.monat === heuteYm() && hinweisAn('gehalt') ? gehaltFrageKarte() : '') + (!bearbeiten && z.monat === heuteYm() ? konsumRestKarte() + efFortsetzenKarte() : '');
+  const gf = (!bearbeiten && z.monat === heuteYm() && hinweisAn('gehalt') ? gehaltFrageKarte() : '') + (!bearbeiten && z.monat === heuteYm() ? konsumRestKarte() + wochenendKarte() + efFortsetzenKarte() : '');
   const sk = !bearbeiten && z.monat === heuteYm() ? sicherungKarte() : '';
   return t.nav + (s === heuteYm() && !bearbeiten ? kontenJetzt() : '') + t.freiKarte + gf + vk + sk + budgetLeiste(s) + leiste + `<div class="kacheln ${bearbeiten ? 'im-bearbeiten' : ''}" id="kacheln">${kacheln}${dazu}</div>
     ${bearbeiten ? `<p class="kachel-tipp">${z.gewaehlt ? 'An den Punkten ziehen: links/rechts = breit oder schmal' + (AUFKLAPPBAR.has(z.gewaehlt) ? ', oben/unten = auf- oder zuklappen' : '') + '.' : 'Kachel antippen, um die Größe zu ändern.'} Lang drücken und ziehen verschiebt · ✕ entfernt</p>` : ''}
@@ -673,7 +681,7 @@ function aboListe(s) {
   return z.daten.fixkosten.filter(istAboPosten).map((f) => {
     const laeuft = R.laeuftIm(f, s);
     const kat = R.kategorie(z.daten, f.kategorieId);
-    return { f, kat, laeuft, proMonat: R.monatsAnteil(f, s), endet: f.endetAm || null };
+    return { f, kat, laeuft, proMonat: R.monatsAnteil(f, s), endet: f.endetAm || null, pause: R.pauseInfo(f, s) };
   }).sort((a, b) => b.proMonat - a.proMonat);
 }
 function abosHtml(s) {
@@ -681,19 +689,25 @@ function abosHtml(s) {
   const laufend = alle.filter((x) => x.laeuft && !x.endet);
   const gekuendigt = alle.filter((x) => x.laeuft && x.endet);
   const vorbei = alle.filter((x) => !x.laeuft);
-  const monat = alle.filter((x) => x.laeuft).reduce((a, x) => a + x.proMonat, 0);
+  const zaehlt = alle.filter((x) => x.laeuft && !(x.pause && x.pause.jetzt));
+  const monat = zaehlt.reduce((a, x) => a + x.proMonat, 0);
+  const zwecke = Object.entries(R.ABO_ZWECK).map(([k, t]) => ({ t, summe: zaehlt.filter((x) => x.f.zweck === k).reduce((a, x) => a + x.proMonat, 0) })).filter((x) => x.summe > 0);
+  const ohne = zaehlt.filter((x) => !x.f.zweck).reduce((a, x) => a + x.proMonat, 0);
+  const zweckZeile = zwecke.length ? `<div class="hinweistext">${zwecke.map((x) => esc(x.t) + ' − ' + R.euroRund(x.summe)).concat(ohne > 0 ? ['ohne Zuordnung − ' + R.euroRund(ohne)] : []).join(' · ')}</div>` : '';
   const frist = { '2w': '2 Wochen', '1m': '1 Monat', '3m': '3 Monate' };
   const zeile = (x) => {
     const f = x.f;
     const naechste = R.naechsteAbbuchungen({ fixkosten: [f] }, heute())[0];
     const info = [R.rhythmusBeschreibung(f).replace(/ · .*/, ''), naechste ? 'nächste am ' + Number(naechste.datum.slice(8)) + '. ' + R.MONATE_KURZ[R.ymTeile(R.ymAus(naechste.datum)).monat - 1] : '',
+      x.pause ? (x.pause.jetzt ? 'pausiert bis ' : 'Pause ab ' + monatJahr(x.pause.von, true) + ' bis ') + monatJahr(x.pause.bis, true) : '', f.zweck && R.ABO_ZWECK[f.zweck] ? R.ABO_ZWECK[f.zweck] : '',
       x.endet ? 'endet ' + new Date(x.endet + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' }) : '', f.kuendigungsfrist && frist[f.kuendigungsfrist] ? 'Kündigungsfrist ' + frist[f.kuendigungsfrist] : ''].filter(Boolean).join(' · ');
     return `<button class="posten ${x.laeuft ? '' : 'grau'}" data-a="fixkosten" data-id="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten"><span class="t"><span class="n">${esc((x.kat && x.kat.emoji ? x.kat.emoji + ' ' : '') + f.name)}</span><small>${esc(info)}</small></span><span class="b">${f.offen ? betragHtml(f) : `<span class="minus-zahl">− ${R.euro(Math.round(x.proMonat * 100) / 100)}</span><small class="pro">${f.wieOft === 'monatlich' ? 'pro Monat' : '≈ pro Monat'}</small>`}</span>${PFEIL}</button>`;
   };
   return `<section class="karte ring abo-kopf">
       <div class="label">Abos zusammen</div>
       <div class="grosszahl" style="font-size:var(--t-zahl-xl)"><span class="minus-zahl">− ${R.euroRund(monat)}</span><small style="font-size:var(--t-text);color:var(--gedaempft)"> pro Monat</small></div>
-      <div class="hinweistext">${rausSatz(monat * 12, true)} im Jahr · ${laufend.length} laufend${gekuendigt.length ? ` · ${gekuendigt.length} gekündigt` : ''}</div>
+      <div class="hinweistext">${rausSatz(monat * 12, true)} im Jahr · ${laufend.length} laufend${gekuendigt.length ? ` · ${gekuendigt.length} gekündigt` : ''}${alle.some((x) => x.pause && x.pause.jetzt) ? ' · pausierte zählen nicht mit' : ''}</div>
+      ${zweckZeile}
     </section>
     <section class="karte liste">${laufend.length ? laufend.map(zeile).join('') : '<div class="leer-zeile" style="border:0">Noch keine Abos. Mit ＋ unten rechts eins anlegen.</div>'}
       ${gekuendigt.length ? `<div class="unterkopf">Gekündigt, läuft noch</div>${gekuendigt.map(zeile).join('')}` : ''}
@@ -1133,8 +1147,8 @@ function eingangKarte() {
     ${e ? `<span class="stand"><span style="font-size:var(--t-titel-karte);font-weight:500" class="${e.warn ? 'minus-zahl' : ''}">${e.gross}</span></span>` : ''}</button>`;
 }
 function ksZeile(x) {
-  const zusatz = [x.geschaetzt ? '≈ geschätzt' : '', x.tagOffen ? 'Tag offen' : '', x.eigentlich && x.eigentlich !== x.datum ? `fällig ${Number(x.eigentlich.slice(8))}.` : '', x.verschoben ? 'Bankarbeitstag' : ''].filter(Boolean).join(' · ');
-  const ziel = x.fixkostenId ? `data-a="fixkosten" data-id="${esc(x.fixkostenId)}"` : x.buchungId ? `data-a="buchung" data-id="${esc(x.buchungId)}"` : x.art === 'gehalt' ? 'data-a="gehalt"' : '';
+  const zusatz = [x.art === 'geplant' ? 'geplant' : x.geschaetzt ? '≈ geschätzt' : '', x.tagOffen ? 'Tag offen' : '', x.art === 'buchung' && x.vorbei && x.bankBis && x.bankBis >= heute() ? 'noch nicht abgebucht' : '', x.eigentlich && x.eigentlich !== x.datum ? `fällig ${Number(x.eigentlich.slice(8))}.` : '', x.verschoben ? 'Bankarbeitstag' : ''].filter(Boolean).join(' · ');
+  const ziel = x.fixkostenId ? `data-a="fixkosten" data-id="${esc(x.fixkostenId)}"` : x.wunschId ? `data-a="wunsch" data-id="${esc(x.wunschId)}"` : x.buchungId ? `data-a="buchung" data-id="${esc(x.buchungId)}"` : x.art === 'gehalt' ? 'data-a="gehalt"' : '';
   return `<${ziel ? 'button' : 'div'} class="ks-zeile" ${ziel}><span class="ks-l"><span>${esc(x.text)}</span>${zusatz ? `<small>${esc(zusatz)}</small>` : ''}</span><span class="ks-r">${x.betrag < 0 ? rausZ(-x.betrag) : reinZ(x.betrag)}<small class="${x.stand < 0 ? 'minus-zahl' : ''}">→ ${x.stand < 0 ? '− ' : ''}${R.euro(Math.abs(x.stand))}</small></span></${ziel ? 'button' : 'div'}>`;
 }
 function ksTage(l) {
@@ -1165,7 +1179,7 @@ function kontostandSeite() {
   <div class="abschnitt-kopf"><span class="label">Was noch kommt</span><span class="klein">bis ${esc(tagMitWoche(v.bis))}</span></div>
   <section class="karte liste ks-liste">${v.zukunft.length ? ksTage(v.zukunft) : '<div class="leer-zeile" style="border:0">Bis Monatsende kommt nichts mehr.</div>'}</section>
   ${v.vorbei.length ? `<div class="abschnitt-kopf"><span class="label">Seit deinem Stand</span><span class="klein">schon im „heute“ drin</span></div><section class="karte liste ks-liste">${ksTage(v.vorbei)}</section>` : ''}
-  <p class="hinweistext">Gerechnet mit: Gehalt (geschätzt, bis es bestätigt ist; am Wochenende erst am nächsten Bankarbeitstag), weiteren festen Einnahmen, Fixkosten am Bankarbeitstag, Daueraufträgen auf deine Konten, Ausgaben aus Budgets, die nicht vom Konsumkonto bezahlt werden, und – vorsichtig – dem noch offenen Rest dieser Budgets. Nicht drin: geplante Ausgaben, Schulden, Konsum-Ausgaben.</p>`;
+  <p class="hinweistext">Gerechnet mit: Gehalt (geschätzt, bis es bestätigt ist; am Wochenende erst am nächsten Bankarbeitstag), weiteren festen Einnahmen, Fixkosten am Bankarbeitstag, Daueraufträgen auf deine Konten, Ausgaben aus Budgets, die nicht vom Konsumkonto bezahlt werden, – vorsichtig – dem noch offenen Rest dieser Budgets und geplanten Ausgaben mit Monat. Nicht drin: Schulden, Konsum-Ausgaben. Kartenzahlungen bucht die Bank oft erst 1–2 Bankarbeitstage später ab.</p>`;
 }
 function csvSeite(eb) {
   const kk = R.konsumKonto(z.daten);
@@ -1245,6 +1259,15 @@ function konsumSeite() {
       <p class="hinweistext">Ausgaben aus diesen Kategorien bezahlt das ${esc(kk.name)}. Bei „Bleibt übrig“ zählt dafür nur der Dauerauftrag aufs ${esc(kk.name)}. Kategorien ohne Haken zahlst du vom Eingangskonto.</p></section>
     <button class="knopf" data-a="sparkonto" data-id="${esc(kk.id)}">Konto bearbeiten · Stand korrigieren</button>
     <div class="fab-platz"></div>${fabHtml('konsum')}`;
+}
+// v46: Kartenzahlungen vom Wochenende, die erst Mo/Di abgebucht werden
+function wochenendKarte() {
+  if (!hinweisAn('wochenende')) return '';
+  const l = R.nochNichtAbgebucht(z.daten, heute()).filter((x) => x.wochenende);
+  if (!l.length) return '';
+  const summe = l.reduce((a, x) => a + x.betrag, 0);
+  const bis = l.reduce((m, x) => (x.bis > m ? x.bis : m), l[0].bis);
+  return `<button class="karte konsum-frage" data-a="bereich" data-wert="verlauf"><span class="gf-symbol" aria-hidden="true">🕒</span><span class="mitte"><b>Noch nicht abgebucht: ${R.euroRund(summe)}</b><small>${l.length === 1 ? '1 Zahlung' : l.length + ' Zahlungen'} vom Wochenende · kommt meist bis ${esc(tagMitWoche(bis))} aufs Konto, falls mit Karte bezahlt</small></span>${PFEIL}</button>`;
 }
 function konsumRestKarte() {
   const kr = R.konsumRest(z.daten, heute()); if (!kr) return '';
@@ -1409,7 +1432,7 @@ function aufteilenHtml(t, haupt, gesamtText) {
   const knopf = `<button class="knopf leise au-knopf" data-a="au-an" aria-pressed="${an}">✂ ${an ? 'Doch nicht aufteilen' : 'Auf zwei Kategorien aufteilen'}</button>`;
   if (!an) {
     // v45: schon einmal aufgeteilt → ein Tipp genügt („Tabak dabei? 8 €“)
-    const g = aufteilenGemerkt(haupt);
+    const g = z.daten.einstellungen.auSchnellAus ? null : aufteilenGemerkt(haupt);
     const ziel = g && g.ziel !== haupt ? R.kategorie(z.daten, g.ziel) : null;
     const b = g && g.betraege && g.betraege[0];
     return ziel && b ? `<div class="au-schnell-zeile"><button class="chip au-schnell" data-a="au-schnell">✂ ${esc(mitEmoji(ziel) + ziel.name)} dabei? ${R.euro(b)}</button></div>${knopf}` : knopf;
@@ -1629,7 +1652,8 @@ const HINWEISE = [
   ['geplant', 'Geplante Ausgaben', 'wenn das Geld für etwas Geplantes nicht reicht'],
   ['sparziel', 'Sparziel', 'wenn die Rate für ein Sparziel nicht reicht'],
   ['gehalt', 'Gehalt da?', 'Frage nach dem Gehalt am Ankunftstag'],
-  ['kontostand', 'Girokonto in „Was du gerade hast“', 'Zeile mit dem verfügbaren Geld bzw. „Stand eintragen“']
+  ['kontostand', 'Girokonto in „Was du gerade hast“', 'Zeile mit dem verfügbaren Geld bzw. „Stand eintragen“'],
+  ['wochenende', 'Noch nicht abgebucht', 'Kartenzahlungen vom Wochenende, die erst Montag oder Dienstag abgebucht werden']
 ];
 const hinweisAn = (id) => !((z.daten && z.daten.einstellungen.hinweiseAus) || []).includes(id);
 const std = (x) => String(Math.round((Number(x) || 0) * 100) / 100).replace('.', ',');
@@ -2259,11 +2283,16 @@ const EBENEN = {
         : `Wird am ${f.tag}. abgebucht: ${aktiv.map((m) => f.wieOft === 'jaehrlich' ? R.MONATE_LANG[m - 1] : R.MONATE_KURZ[m - 1]).join(', ')}. ${R.ruecklage(z.daten) ? 'Bezahlt aus dem Rücklagenkonto' : 'Zählt im Monat der Abbuchung voll'}, auf den Monat gerechnet ≈ ${R.euro(Math.round(R.monatsAnteil(Object.assign({}, f, { betrag, meinAnteil: fkAnteil(f) || 100 })) * 100) / 100)}.`;
     } else zus = 'Trage einen Betrag ein.';
     if (f.unbekannt) zus = `Betrag noch unbekannt. ${offenHinweis(f, true)}`;
+    if (f.pauseVon && f.pauseBis && f.pauseBis >= f.pauseVon) zus += ` Pause ${monatJahr(f.pauseVon, true)} bis ${monatJahr(f.pauseBis, true)}: in diesen Monaten wird nichts abgebucht.`;
     const mehr = eb.mehr ? `<section class="karte">
         <button class="schalter" role="switch" aria-checked="${!!f.abo}" data-a="fk-abo"><span class="t">Ist ein Abo<br><span class="klein">Abos stehen gesammelt und lassen sich kündigen</span></span><span class="spur"></span></button>
         <div class="feld"><label for="fk-anteil">Davon zahlst du selbst (€) – leer = alles</label><input id="fk-anteil" class="eingabe" inputmode="decimal" data-feld="meinText" data-neu-zeichnen="1" value="${esc(f.meinText || '')}" placeholder="z. B. 525"></div>
         <div data-geteilt>${geteiltFelder(f)}</div>
         <div class="feld"><label for="fk-konto">Abgebucht von Konto (optional)</label><input id="fk-konto" class="eingabe" data-feld="konto" value="${esc(f.konto || '')}" placeholder="z. B. Girokonto ••4417"></div>
+        ${f.abo ? `<div class="label">Wofür ist das Abo?</div><div class="wahl drei">${Object.entries(R.ABO_ZWECK).map(([k, t]) => wahlKnopf('fk-zweck', k, t, f.zweck === k)).join('')}</div>` : ''}
+        <div class="label">Pausieren (z. B. Audible 3 Monate)</div>
+        <div class="zwei"><div class="feld"><label for="fk-pv">Pause ab Monat</label><input id="fk-pv" class="eingabe" type="month" data-feld="pauseVon" value="${esc(f.pauseVon || '')}"></div><div class="feld"><label for="fk-pb">bis einschließlich</label><input id="fk-pb" class="eingabe" type="month" data-feld="pauseBis" value="${esc(f.pauseBis || '')}"></div></div>
+        <div class="zwei"><button class="knopf leise" data-a="fk-pause3">3 Monate ab jetzt</button>${f.pauseVon || f.pauseBis ? '<button class="knopf leise" data-a="fk-pause-weg">Keine Pause</button>' : ''}</div>
         <div class="feld"><label for="fk-ende">Endet am (z. B. gekündigt zum)</label><input id="fk-ende" class="eingabe" type="date" data-feld="endetAm" value="${esc(f.endetAm || '')}"></div>
         <div class="feld"><label for="fk-frist">Kündigungsfrist</label><select id="fk-frist" class="eingabe" data-feld="kuendigungsfrist">${[['', 'keine / weiß nicht'], ['2w', '2 Wochen'], ['1m', '1 Monat'], ['3m', '3 Monate']].map(([w, t]) => `<option value="${w}" ${(f.kuendigungsfrist || '') === w ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       </section>` : '';
@@ -2452,6 +2481,15 @@ const EBENEN = {
       <p class="hinweistext">„? Betrag unbekannt“ gibt es bei Fixkosten und Abos, Ausgaben (＋), Weiteren Einnahmen und beim Übertrag jeden Monat (Konto). Geplante Ausgaben haben schon „von–bis“ und zählen nie zu „Bleibt übrig“.</p>`);
   },
 
+  zinseszins: (eb) => seite('Zinseszins-Rechner', `
+      <section class="karte">
+        <div class="zwei"><div class="feld"><label for="zz-start">Startbetrag (€)</label><input id="zz-start" class="eingabe" inputmode="decimal" data-feld="start" value="${esc(eb.start)}" placeholder="0"></div>
+        <div class="feld"><label for="zz-rate">Jeden Monat dazu (€)</label><input id="zz-rate" class="eingabe" inputmode="decimal" data-feld="rate" value="${esc(eb.rate)}" placeholder="z. B. 100"></div></div>
+        <div class="zwei"><div class="feld"><label for="zz-zins">Zins pro Jahr (%)</label><input id="zz-zins" class="eingabe" inputmode="decimal" data-feld="zins" value="${esc(eb.zins)}"></div>
+        <div class="feld"><label for="zz-jahre">Jahre</label><input id="zz-jahre" class="eingabe" inputmode="numeric" data-feld="jahre" value="${esc(eb.jahre)}"></div></div>
+      </section>
+      <div id="zz-ergebnis">${zzErgebnis(eb)}</div>
+      <p class="hinweistext">Gerechnet mit monatlicher Gutschrift (Zins ÷ 12), ohne Steuern, Kosten und Inflation. Bei ETFs schwankt der Ertrag – der Zins ist dann nur ein angenommener Durchschnitt, keine Zusage. Keine Finanzberatung.</p>`),
   gehaltsrechner: (eb) => {
     const e = eb.entwurf;
     const r = DRK.gehaltRechnen(grEingaben(e), eb.monat);
@@ -3212,7 +3250,8 @@ const AKTION = {
     const entwurf = Object.assign(kopie(f), { betragText: f.offen ? '' : R.euro(f.betrag, false), meinText: !f.offen && anteilF < 100 ? R.euro(Math.round(R.eigenerBetrag(f) * 100) / 100, false) : '' }, offenEntwurf(f));
     delete entwurf.offen;
     if (!entwurf.monat) entwurf.monat = R.ymTeile(heuteYm()).monat;
-    oeffne({ art: 'fixkosten', id: f.id, entwurf, altBetrag: Number(f.betrag) || 0, altAnteil: anteilF, warOffen: !!f.offen, mehr: !!(f.abo || (f.meinAnteil != null && f.meinAnteil !== 100) || f.endetAm || f.kuendigungsfrist || f.konto || f.teiltMit) });
+    entwurf.pauseVon = (f.pause && f.pause.von) || ''; entwurf.pauseBis = (f.pause && f.pause.bis) || ''; delete entwurf.pause;
+    oeffne({ art: 'fixkosten', id: f.id, entwurf, altBetrag: Number(f.betrag) || 0, altAnteil: anteilF, warOffen: !!f.offen, mehr: !!(f.abo || f.pause || (f.meinAnteil != null && f.meinAnteil !== 100) || f.endetAm || f.kuendigungsfrist || f.konto || f.teiltMit) });
   },
   'fixkosten-neu': (el) => oeffne({ art: 'fixkosten', id: null, entwurf: { name: '', betragText: '', wieOft: 'monatlich', tag: 1, monat: R.ymTeile(heuteYm()).monat, kategorieId: el.dataset.kat || (fixKats()[0] || {}).id, abo: false, meinAnteil: 100, meinText: '', endetAm: null, kuendigungsfrist: null } }),
   'fk-rhythmus': (el) => { oben().entwurf.wieOft = el.dataset.wert; renderEbenen(); },
@@ -3221,6 +3260,9 @@ const AKTION = {
   'tag-wahl': () => oeffne({ art: 'tag-wahl' }),
   'tag-gewaehlt': (el) => { z.ebenen.pop(); oben().entwurf.tag = Number(el.dataset.wert); renderEbenen(); },
   'fk-abo': () => { oben().entwurf.abo = !oben().entwurf.abo; renderEbenen(); },
+  'fk-zweck': (el) => { const e = oben().entwurf; e.zweck = e.zweck === el.dataset.wert ? null : el.dataset.wert; renderEbenen(); },
+  'fk-pause3': () => { const e = oben().entwurf; e.pauseVon = heuteYm(); e.pauseBis = R.ymPlus(heuteYm(), 2); renderEbenen(); },
+  'fk-pause-weg': () => { const e = oben().entwurf; e.pauseVon = ''; e.pauseBis = ''; renderEbenen(); },
   'fk-kategorie': () => oeffne({ art: 'kategorie-wahl' }),
   'kategorie-gewaehlt': (el) => { z.ebenen.pop(); oben().entwurf.kategorieId = el.dataset.wert; renderEbenen(); },
   'kategorie-neu': () => oeffne({ art: 'kategorie', id: null, entwurf: { name: '', emoji: '', farbe: FARBEN[fixKats().length % FARBEN.length] } }),
@@ -3261,8 +3303,12 @@ const AKTION = {
     if (!o && (isNaN(betrag) || betrag <= 0)) { eb.fehler = 'Bitte einen Betrag über 0 € eintragen – oder „? Betrag unbekannt“ wählen.'; renderEbenen(); return; }
     if (anteil === null) { eb.fehler = `Dein Teil muss mehr als 0 € und höchstens ${R.euro(betrag)} sein (leer = du zahlst alles).`; renderEbenen(); return; }
     if (etag !== null && (isNaN(etag) || etag < 1 || etag > 31)) { eb.fehler = 'Der Tag der Überweisung muss zwischen 1 und 31 liegen.'; renderEbenen(); return; }
+    const pv = f.pauseVon || '', pb = f.pauseBis || '';
+    if ((pv && !pb) || (!pv && pb)) { eb.fehler = 'Für die Pause bitte beide Monate eintragen – oder „Keine Pause“.'; renderEbenen(); return; }
+    if (pv && pb && pb < pv) { eb.fehler = 'Die Pause muss nach ihrem Beginn enden.'; renderEbenen(); return; }
     const fertig = { id: eb.id || D.neueId('fk'), name: f.name.trim(), betrag, wieOft: f.wieOft, tag: f.tag, monat: f.wieOft === 'monatlich' ? null : f.monat, kategorieId: f.kategorieId, abo: !!f.abo, meinAnteil: anteil, endetAm: f.endetAm || null, kuendigungsfrist: f.kuendigungsfrist || null,
-      teiltMit: anteil < 100 ? (f.teiltMit || '').trim() || null : null, erstattungTag: anteil < 100 && etag ? Math.round(etag) : null, konto: (f.konto || '').trim() || null };
+      teiltMit: anteil < 100 ? (f.teiltMit || '').trim() || null : null, erstattungTag: anteil < 100 && etag ? Math.round(etag) : null, konto: (f.konto || '').trim() || null,
+      zweck: f.abo && f.zweck ? f.zweck : null, pause: pv && pb ? { von: pv, bis: pb } : null };
     z.ebenen.pop();
     // v27: „gilt ab“ – alte Monate behalten den alten Betrag, außer bei „schon immer“
     const geaendert = !!eb.id && !o && !eb.warOffen && (Math.abs(betrag - eb.altBetrag) > 0.004 || Math.abs(anteil - eb.altAnteil) > 0.004);
@@ -3729,6 +3775,8 @@ const AKTION = {
     if (tagListe().includes(name)) { renderEbenen(); return; }
     await aendern((d) => { d.einstellungen.tags = tagListe().concat([name]); }, { text: `Tag #${name} angelegt`, haptik: false });
   },
+  auschnellaus: async () => { const aus = !z.daten.einstellungen.auSchnellAus; await aendern((d) => { if (aus) d.einstellungen.auSchnellAus = true; else delete d.einstellungen.auSchnellAus; }, { text: aus ? 'Aufteil-Vorschlag ausgeblendet' : 'Aufteil-Vorschlag wird wieder gezeigt', haptik: false }); },
+  zinseszins: () => oeffne({ art: 'zinseszins', start: '', rate: '', zins: '3', jahre: '20' }),
   teilenaus: async () => { const aus = !z.daten.einstellungen.teilenAus; await aendern((d) => { if (aus) d.einstellungen.teilenAus = true; else delete d.einstellungen.teilenAus; }, { text: aus ? '„Geteilt mit jemandem“ ausgeblendet' : '„Geteilt mit jemandem“ wird wieder gezeigt', haptik: false }); },
   'au-kat': (el) => { const k = aufteilenKontext(oben()); if (!k) return; k.t.teilKat = el.dataset.wert; haptik('tick'); renderEbenen(); },
   'au-betrag': (el) => { const k = aufteilenKontext(oben()); if (!k) return; k.t.teilText = zahlText(el.dataset.wert); haptik('tick'); renderEbenen(); },
@@ -4003,6 +4051,25 @@ function efAndereEinklappen(liste, ausser) {
   liste.forEach((x) => { if (x !== ausser && (x.gewaehlt !== false) && zahl(String(x.betragText || '')) > 0 && !(x.geteilt && E.anteilAusEuro(zahl(x.betragText), x.meinText, zahl) === null)) x.zu = true; });
 }
 
+// ---------- v46: Zinseszins ----------
+function zzErgebnis(eb) {
+  const n = (t) => { const x = zahl(String(t || '').trim() || '0'); return isNaN(x) ? 0 : x; };
+  const jahre = Math.round(n(eb.jahre));
+  if (jahre < 1 || jahre > 60) return '<section class="karte"><p class="hinweistext">Bitte 1 bis 60 Jahre eintragen.</p></section>';
+  const e = R.zinseszins({ start: n(eb.start), rate: n(eb.rate), zins: n(eb.zins), jahre });
+  if (e.wert <= 0) return '<section class="karte"><p class="hinweistext">Trag einen Startbetrag oder eine monatliche Rate ein.</p></section>';
+  const max = e.wert || 1;
+  const schritt = jahre > 20 ? 5 : jahre > 10 ? 2 : 1;
+  const zeilen = e.liste.filter((x) => x.jahr > 0 && (x.jahr % schritt === 0 || x.jahr === jahre)).map((x) => {
+    const ein = x.eingezahlt / max * 100, zi = Math.max(0, x.wert - x.eingezahlt) / max * 100;
+    return `<div class="zz-zeile"><span class="zz-j">${x.jahr} J.</span><span class="zz-balken"><span class="zz-ein" style="width:${ein.toFixed(1)}%"></span><span class="zz-zi" style="width:${zi.toFixed(1)}%"></span></span><span class="zz-w">${R.euroRund(x.wert)}</span></div>`;
+  }).join('');
+  return `<section class="karte ring"><div class="label">Nach ${jahre} ${jahre === 1 ? 'Jahr' : 'Jahren'}</div>
+    <div class="grosszahl" style="font-size:var(--t-zahl-xl)">${R.euroRund(e.wert)}</div>
+    <p class="hinweistext">Eingezahlt ${R.euroRund(e.eingezahlt)} · Zinsen ${R.euroRund(e.zinsen)}</p>
+    <div class="zz-legende"><span><i class="zz-ein"></i>eingezahlt</span><span><i class="zz-zi"></i>Zinsen</span></div>${zeilen}</section>`;
+}
+
 // ---------- Ereignisse ----------
 function bindeEreignisse() {
   bindeKachelZiehen();
@@ -4027,6 +4094,7 @@ function bindeEreignisse() {
     const oh = document.getElementById('of-hinweis');
     if (oh && el.dataset.offen !== undefined) oh.textContent = offenHinweis(eb.entwurf || eb, el.dataset.offen === '1');
     if (eb.art === 'gehaltsrechner') { if (el.dataset.ganz) renderEbenen(); else grAktualisieren(); }
+    if (eb.art === 'zinseszins') { const zz = document.getElementById('zz-ergebnis'); if (zz) zz.innerHTML = zzErgebnis(eb); }
     const szh = document.getElementById('sz-hinweis');
     if (szh && eb.art === 'sparkonto') szh.textContent = sparzielSatz(sparzielEntwurf(eb.entwurf));
     const th = document.getElementById('tl-hinweis');

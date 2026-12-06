@@ -174,7 +174,14 @@ object Logik {
         return ende.length < 7 || ym <= ende.substring(0, 7)
     }
 
-    fun wirdAbgebuchtIm(f: JSONObject, ym: String) = laeuftIm(f, ym) && abbuchungsMonate(f).contains(monatsNummer(ym))
+    // v46: Abo-Pause { von: "2026-12", bis: "2027-02" } – in diesen Monaten keine Abbuchung (wie rechnen.js → pausiertIm)
+    fun pausiertIm(f: JSONObject, ym: String): Boolean {
+        val p = f.optJSONObject("pause") ?: return false
+        val von = p.optString("von", ""); val bis = p.optString("bis", "")
+        return von.length == 7 && bis.length == 7 && ym >= von && ym <= bis
+    }
+
+    fun wirdAbgebuchtIm(f: JSONObject, ym: String) = laeuftIm(f, ym) && !pausiertIm(f, ym) && abbuchungsMonate(f).contains(monatsNummer(ym))
 
     fun abbuchungsTag(f: JSONObject, ym: String) = min(f.optInt("tag", 1).coerceAtLeast(1), tageImMonat(ym))
 
