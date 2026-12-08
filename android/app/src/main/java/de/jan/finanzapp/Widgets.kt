@@ -104,8 +104,11 @@ object Widgets {
     fun budgetZeichnen(ctx: Context, m: AppWidgetManager, id: Int) {
         val ansicht: RemoteViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RemoteViews(mapOf(
-                SizeF(40f, 40f) to budgetKurzAnsicht(ctx, id, true),
-                SizeF(200f, 40f) to budgetKurzAnsicht(ctx, id, false),
+                // v50 (Wunsch Jan): jede Größe kann buchen – 1 × 1 antippen = eintragen, 2 × 1 und 1 × 2 mit „+ 5“
+                SizeF(40f, 40f) to budgetKurzAnsicht(ctx, id, "mini"),
+                SizeF(100f, 40f) to budgetKurzAnsicht(ctx, id, "schmal"),
+                SizeF(40f, 120f) to budgetKurzAnsicht(ctx, id, "hoch"),
+                SizeF(200f, 40f) to budgetKurzAnsicht(ctx, id, "zeile"),
                 SizeF(100f, 100f) to budgetAnsicht(ctx, id, true),
                 SizeF(240f, 230f) to budgetAnsicht(ctx, id, false)
             ))
@@ -114,7 +117,8 @@ object Widgets {
             val breite = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
             val hoehe = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 250)
             when {
-                hoehe < 100 -> budgetKurzAnsicht(ctx, id, breite < 200)
+                hoehe < 100 -> budgetKurzAnsicht(ctx, id, if (breite < 100) "mini" else if (breite < 200) "schmal" else "zeile")
+                breite < 100 -> budgetKurzAnsicht(ctx, id, if (hoehe < 120) "mini" else "hoch")
                 else -> budgetAnsicht(ctx, id, breite < 240 || hoehe < 230)
             }
         }
@@ -122,8 +126,9 @@ object Widgets {
     }
 
     /** v47: eine Zeile (4 × 1) oder eine Kachel (1 × 1). */
-    private fun budgetKurzAnsicht(ctx: Context, id: Int, mini: Boolean): RemoteViews {
-        val v = RemoteViews(ctx.packageName, if (mini) R.layout.widget_budget_mini else R.layout.widget_budget_zeile)
+    private fun budgetKurzAnsicht(ctx: Context, id: Int, art: String): RemoteViews {
+        val mini = art == "mini"; val schmal = art == "schmal"; val hoch = art == "hoch"
+        val v = RemoteViews(ctx.packageName, when (art) { "mini" -> R.layout.widget_budget_mini; "hoch" -> R.layout.widget_budget_hoch; else -> R.layout.widget_budget_zeile })
         val daten = Speicher.lesen(ctx)
         val kat = if (daten != null) Logik.kategorie(daten, WidgetZustand.kategorie(ctx, id)) else null
         if (daten == null || kat == null) {
@@ -146,7 +151,7 @@ object Widgets {
         }
         val alleUe = Logik.uebergang(daten, ym, mapOf(kat.getString("id") to vorl.toDouble()))
         val ue = alleUe[kat.getString("id")]
-        val (restText, restFarbe) = restAnzeige(alleUe, kat.getString("id"), budget, ausgegeben + vorl, mini)
+        val (restText, restFarbe) = restAnzeige(alleUe, kat.getString("id"), budget, ausgegeben + vorl, mini || schmal || hoch)
         v.setTextViewText(R.id.rest, restText)
         v.setTextColor(R.id.rest, restFarbe)
         v.setImageViewBitmap(R.id.balken, balkenUe(ue, budget, ausgegeben, vorl.toDouble()))
@@ -173,7 +178,7 @@ object Widgets {
         val alle = mutableListOf<Int>()
         val arr = kat.optJSONArray("schritte")
         if (arr != null) for (i in 0 until arr.length()) alle.add(arr.optInt(i))
-        val schritte = alle.filter { it > 0 }.take(2).ifEmpty { listOf(5, 10) }
+        val schritte = alle.filter { it > 0 }.take(if (schmal) 1 else 2).ifEmpty { listOf(5, 10).take(if (schmal) 1 else 2) }
         for ((i, kid) in intArrayOf(R.id.s1, R.id.s2).withIndex()) {
             if (i < schritte.size) {
                 v.setViewVisibility(kid, View.VISIBLE)
@@ -184,12 +189,23 @@ object Widgets {
         }
         v.setViewVisibility(R.id.schritte, if (hatVorl || zeigeGebucht) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.aktion, if (hatVorl) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.buchen, Logik.euro(vorl.toDouble()) + " buchen")
+        v.setTextViewText(R.id.buchen, if (schmal || hoch) "✓ " + Logik.euro(vorl.toDouble()) else Logik.euro(vorl.toDouble()) + " buchen")
         v.setOnClickPendingIntent(R.id.abbrechen, aktion(ctx, id, "abbrechen", "", 20))
         v.setOnClickPendingIntent(R.id.buchen, aktion(ctx, id, "buchen", "", 21))
         v.setViewVisibility(R.id.gebucht, if (zeigeGebucht) View.VISIBLE else View.GONE)
         v.setOnClickPendingIntent(R.id.rueck1, aktion(ctx, id, "rueckgaengig", "", 30))
         v.setOnClickPendingIntent(R.id.fertig, aktion(ctx, id, "ueberspringen", "", 49))
+        // v50: schmal (2 × 1): Name weg, bei „buchen“/„Rückgängig“ auch das Symbol, damit die Knöpfe passen
+        if (schmal) {
+            v.setViewVisibility(R.id.name, View.GONE)
+            v.setViewVisibility(R.id.kopf, if (hatVorl || zeigeGebucht) View.GONE else View.VISIBLE)
+            v.setTextViewText(R.id.rueck1, "↶")
+            v.setContentDescription(R.id.rueck1, "Rückgängig")
+        }
+        if (hoch) {
+            v.setTextViewText(R.id.name, kat.optString("name"))
+            v.setTextViewText(R.id.rueck1, "↶ Zurück")
+        }
         return v
     }
 

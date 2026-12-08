@@ -9,11 +9,11 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v49';
+export const APP_VERSION = 'finanz-v50';
 const NEU_IN_VERSION = [
-  'Puffer frei wählen: Budget öffnen → „Als Puffer für alle Budgets nutzen“ (z. B. Sonstiges). Ist ein anderes Budget leer, geht es dort weiter.',
-  'Die Budget-Widgets zeigen den Übergang: „→ Sonstiges noch X €“ in Lila, der Balken läuft in Lila weiter; der Puffer zeigt, was andere Budgets schon genommen haben.',
-  'Aus Version 48: neue Startseite, Einnahmen/Ausgaben/Geldfluss, Notizen, Fixkosten- und Versicherungsseite, Einstellungen in Gruppen, Monatsende automatisch mit Kontostand.'
+  'Budget-Widget in jeder Größe: 1 × 1 antippen = eintragen; 2 × 1 und 1 × 2 mit „+ 5“, „✓ buchen“ und „Rückgängig“; ab 4 × 1 mit + 5 / + 10; ab 2 × 2 wie bisher. Widget lange drücken und an den Punkten ziehen.',
+  'Aus Version 49: Puffer frei wählen (z. B. Sonstiges), Widgets zeigen „→ Sonstiges noch X €“.',
+  'Aus Version 48: neue Startseite, Einnahmen/Ausgaben/Geldfluss, Notizen, Fixkosten- und Versicherungsseite, Monatsende automatisch mit Kontostand.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
