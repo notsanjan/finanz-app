@@ -124,6 +124,64 @@ object Logik {
         return s
     }
 
+    // v48: Budget-Übergang wie rechnen.js budgetUebergang/weiterZiel/pufferKategorie.
+    // Ist ein Budget leer, übernimmt das Ziel (weiterMit, sonst der Puffer: einstellungen.pufferKat oder „Puffer“ im Namen).
+    class UeInfo(val kat: JSONObject, val b: Double, val aus: Double, val eigen: Double, var cap: Double, val ueber: Double) {
+        var fremd = 0.0
+        val fremdVon = mutableListOf<Pair<JSONObject, Double>>()
+        val geliehen = mutableListOf<Pair<JSONObject, Double>>()
+        var drueber = 0.0
+    }
+    private fun konsumKontoId(d: JSONObject): String? {
+        val l = d.optJSONArray("sparraten") ?: return null
+        for (i in 0 until l.length()) { val o = l.getJSONObject(i); if (o.optString("art") == "konsum") return o.optString("id") }
+        return null
+    }
+    private fun istKonsum(k: JSONObject, kk: String?) = kk != null && k.optString("kontoId") == kk
+    fun pufferKategorie(d: JSONObject, von: JSONObject): JSONObject? {
+        val kk = konsumKontoId(d)
+        val ks = budgetKategorien(d).filter { istKonsum(it, kk) == istKonsum(von, kk) }
+        val id = d.optJSONObject("einstellungen")?.optString("pufferKat", "")?.takeIf { it.isNotEmpty() && it != "null" }
+        if (id != null) ks.firstOrNull { it.optString("id") == id }?.let { return it }
+        return ks.firstOrNull { it.optString("name").contains("puffer", true) && it.optDouble("budget", 0.0) > 0 }
+    }
+    fun weiterZiel(d: JSONObject, k: JSONObject): JSONObject? {
+        val w = k.optString("weiterMit", "").takeIf { it.isNotEmpty() && it != "null" }
+        if (w == "kein") return null
+        val kk = konsumKontoId(d)
+        val gleich = { x: JSONObject -> x.optString("art") == "budget" && x.optString("id") != k.optString("id") && istKonsum(x, kk) == istKonsum(k, kk) }
+        if (w != null) { val z = kategorie(d, w); return if (z != null && gleich(z)) z else null }
+        val p = pufferKategorie(d, k)
+        return if (p != null && gleich(p)) p else null
+    }
+    fun uebergang(d: JSONObject, ym: String, extra: Map<String, Double> = emptyMap()): Map<String, UeInfo> {
+        val kats = budgetKategorien(d)
+        val info = LinkedHashMap<String, UeInfo>()
+        for (k in kats) {
+            val id = k.optString("id")
+            val aus = ausgegebenIm(d, ym, id) + (extra[id] ?: 0.0)
+            val b = k.optDouble("budget", 0.0).coerceAtLeast(0.0)
+            val eigen = min(aus, b)
+            info[id] = UeInfo(k, b, aus, eigen, b - eigen, (aus - b).coerceAtLeast(0.0))
+        }
+        for (k in kats) {
+            val x = info[k.optString("id")] ?: continue
+            var rest = x.ueber
+            var z = weiterZiel(d, k)
+            var n = 0
+            val gesehen = mutableSetOf(k.optString("id"))
+            while (rest > 0.004 && z != null && info.containsKey(z.optString("id")) && !gesehen.contains(z.optString("id")) && n < 6) {
+                gesehen.add(z.optString("id"))
+                val t = info[z.optString("id")]!!
+                val nimm = min(rest, t.cap)
+                if (nimm > 0.004) { t.cap -= nimm; t.fremd += nimm; t.fremdVon.add(Pair(k, nimm)); x.geliehen.add(Pair(z, nimm)); rest -= nimm }
+                z = weiterZiel(d, z); n++
+            }
+            x.drueber = Math.round(rest * 100) / 100.0
+        }
+        return info
+    }
+
     fun buchungFinden(d: JSONObject, id: String): JSONObject? {
         val b = d.optJSONArray("buchungen") ?: return null
         for (i in 0 until b.length()) { val o = b.getJSONObject(i); if (o.optString("id") == id) return o }

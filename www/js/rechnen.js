@@ -436,19 +436,28 @@ export function kategorie(daten, id) { return (daten.kategorien || []).find((k) 
 // Ist ein Budget leer, geht es beim nächsten weiter. Ziel je Kategorie: k.weiterMit = Kategorie-Id oder 'kein' (dann rot).
 // Ohne Einstellung: ein Budget namens „Puffer“ auf demselben Konto, sonst wie bisher (v42: kein festes Ziel).
 // Nur Budgets auf demselben Konto (Konsumkonto bzw. Girokonto) helfen sich aus.
-const istPuffer = (k) => /puffer/i.test(k.name || '');
+// v48: Puffer = einstellungen.pufferKat (z. B. „Sonstiges“, Wunsch Jan), sonst ein Budget mit „Puffer“ im Namen
+export function pufferKategorie(daten, kontoVon) {
+  const kk = konsumKonto(daten);
+  const ks = (daten.kategorien || []).filter((x) => x.art === 'budget' && (!kontoVon || istKonsum(daten, x, kk) === istKonsum(daten, kontoVon, kk)));
+  const id = daten.einstellungen && daten.einstellungen.pufferKat;
+  if (id) { const p = ks.find((x) => x.id === id); if (p) return p; }
+  return ks.find((x) => /puffer/i.test(x.name || '') && Number(x.budget) > 0) || null;
+}
+export function istPufferKat(daten, k) { const p = pufferKategorie(daten, k); return !!p && p.id === k.id; }
 export function weiterZiel(daten, k) {
   if (k.weiterMit === 'kein') return null;
   const kk = konsumKonto(daten);
   const gleich = (x) => x.art === 'budget' && x.id !== k.id && istKonsum(daten, x, kk) === istKonsum(daten, k, kk);
   if (k.weiterMit) { const z = (daten.kategorien || []).find((x) => x.id === k.weiterMit); return z && gleich(z) ? z : null; }
-  return (daten.kategorien || []).find((x) => gleich(x) && istPuffer(x) && Number(x.budget) > 0) || null;
+  const p = pufferKategorie(daten, k);
+  return p && gleich(p) ? p : null;
 }
-export function budgetUebergang(daten, s) {
+export function budgetUebergang(daten, s, extra = {}) {
   const kats = (daten.kategorien || []).filter((k) => k.art === 'budget');
   const info = new Map();
   for (const k of kats) {
-    const aus = ausgegebenIm(daten, s, k.id), b = Number(k.budget) || 0, eigen = Math.min(aus, b);
+    const aus = ausgegebenIm(daten, s, k.id) + (Number(extra[k.id]) || 0), b = Number(k.budget) || 0, eigen = Math.min(aus, b);
     info.set(k.id, { kategorie: k, aus, b, eigen, cap: b - eigen, ueber: Math.max(0, aus - b), fremd: 0, fremdVon: [], geliehen: [], drueber: 0 });
   }
   for (const k of kats) {

@@ -88,3 +88,30 @@ test('Verlauf-Suche findet die Notiz', () => {
   const t = R.verlaufFiltern(d.buchungen, d, { text: 'lisa' });
   assert.deepEqual(t.map((b) => b.id), ['b2']);
 });
+
+test('Puffer frei wählbar (einstellungen.pufferKat), z. B. „Sonstiges“', () => {
+  const d = basis();
+  d.kategorien.push({ id: 'sonst', name: 'Sonstiges', art: 'budget', budget: 30 });
+  d.einstellungen.pufferKat = 'sonst';
+  const u = R.budgetUebergang(d, '2026-12');
+  assert.equal(u.get('unt').geliehen[0].kategorie.id, 'sonst');
+  assert.equal(u.get('sonst').cap, 18);
+  assert.equal(u.get('puf').cap, 50);
+  assert.equal(R.istPufferKat(d, d.kategorien[3]), false);
+  assert.equal(R.istPufferKat(d, d.kategorien.find((k) => k.id === 'sonst')), true);
+});
+
+test('Puffer mit Budget 0 nimmt nichts, der Rest ist drüber', () => {
+  const d = basis();
+  d.kategorien.push({ id: 'sonst', name: 'Sonstiges', art: 'budget', budget: 0 });
+  d.einstellungen.pufferKat = 'sonst';
+  const u = R.budgetUebergang(d, '2026-12');
+  assert.equal(u.get('unt').drueber, 12);
+});
+
+test('Übergang mit vorläufigem Betrag (Widget)', () => {
+  const d = basis();
+  const u = R.budgetUebergang(d, '2026-12', { leb: 80 });
+  assert.equal(u.get('leb').geliehen[0].betrag, 10);
+  assert.equal(u.get('puf').cap, 28);
+});

@@ -457,7 +457,7 @@ function gehaltsmonatSchalter() {
 const BUDGET_FARBEN = ['#7fd6c8', '#c9d27a', '#7fb3e8', '#e7b28a', '#e6a3c4', '#d6a07f', '#a7c4a0', '#b9b0e6'];
 function budgetFarbe(k) {
   if (k.farbe) return k.farbe;
-  if (/puffer/i.test(k.name || '')) return '#c3a6e0';
+  if (R.istPufferKat(z.daten, k)) return '#c3a6e0';
   const i = budgetKats().findIndex((x) => x.id === k.id);
   return BUDGET_FARBEN[(i < 0 ? 0 : i) % BUDGET_FARBEN.length];
 }
@@ -488,7 +488,7 @@ function budgetZeile(k, x, s, opt = {}) {
       <span class="bl-rest ${warn ? 'warn' : ''}"><span${restFarbe}>${rest}</span>${unter}</span></button>`;
 }
 function pufferWarnung(info) {
-  const leer = [...info.values()].filter((x) => /puffer/i.test(x.kategorie.name || '') && x.b > 0 && x.cap - (x.weg || 0) < PUFFER_WARNUNG);
+  const leer = [...info.values()].filter((x) => R.istPufferKat(z.daten, x.kategorie) && x.b > 0 && x.cap - (x.weg || 0) < PUFFER_WARNUNG);
   return leer.length && hinweisAn('puffer') ? `<p class="warn-text bl-warn">⚠ ${esc(leer[0].kategorie.name)} fast leer: noch ${R.euroRund(Math.max(0, leer[0].cap))}. Danach wird es rot.</p>` : '';
 }
 function budgetLeiste(s, opt = {}) {
@@ -520,7 +520,6 @@ function budgetAusgleich(s, ks) {
 }
 // v48: „Wenn leer, weiter mit …“ im Budget-Blick
 function weiterHtml(k, s) {
-  if (!(Number(k.budget) > 0)) return '';
   const x = R.budgetUebergang(z.daten, s).get(k.id);
   const andere = budgetKats().filter((o) => o.id !== k.id && R.istKonsum(z.daten, o) === R.istKonsum(z.daten, k) && Number(o.budget) > 0);
   const auto = R.weiterZiel(z.daten, Object.assign({}, k, { weiterMit: undefined }));
@@ -530,7 +529,9 @@ function weiterHtml(k, s) {
   const info = [x.geliehen.length ? `Weiter aus ${x.geliehen.map((g) => `${g.kategorie.name}: ${R.euroRund(g.betrag)}`).join(', ')}` : '',
     x.fremd > 0 ? `${R.euroRund(x.fremd)} davon für ${x.fremdVon.map((f) => f.kategorie.name).join(', ')}` : '',
     x.drueber > 0 ? `${R.euroRund(x.drueber)} drüber, kein Budget mehr frei` : ''].filter(Boolean).join(' · ');
-  return `<div class="label">Wenn leer, weiter mit</div><div class="chips">${chips}</div>${info ? `<p class="hinweistext">${esc(info)}</p>` : ''}`;
+  const istP = R.istPufferKat(z.daten, k), festP = z.daten.einstellungen.pufferKat === k.id;
+  const pufferKnopf = `<button class="schalter" role="switch" aria-checked="${festP}" data-a="bb-puffer" data-kat="${esc(k.id)}"><span class="t">Als Puffer für alle Budgets nutzen<br><span class="klein">${festP ? 'Ist ein anderes Budget leer, geht es hier weiter.' : istP ? 'Ist schon der Puffer (wegen des Namens).' : 'Dann geht es hier weiter, wenn ein anderes Budget leer ist.'}</span></span><span class="spur"></span></button>`;
+  return `${istP ? '' : `<div class="label">Wenn leer, weiter mit</div><div class="chips">${chips}</div>`}${info ? `<p class="hinweistext">${esc(info)}</p>` : ''}${pufferKnopf}`;
 }
 function monatAnsicht() {
   const t = monatTeile(z.monat);
@@ -734,7 +735,7 @@ function spielraum() {
   const v = K.vorschau(z.daten, h);
   const pruefung = R.wunschPruefung(z.daten, s);
   const ue = R.budgetUebergang(z.daten, s);
-  const puffer = [...ue.values()].filter((x) => /puffer/i.test(x.kategorie.name || '') && x.b > 0).reduce((a, x) => a + Math.max(0, x.cap), 0);
+  const puffer = [...ue.values()].filter((x) => R.istPufferKat(z.daten, x.kategorie) && x.b > 0).reduce((a, x) => a + Math.max(0, x.cap), 0);
   const geplant = R.geplantAusFrei(z.daten, s, pruefung);
   if (v) {
     const ziel = v.gehalt && v.vorGehalt ? v.vorGehalt : v.tiefster;
@@ -3428,6 +3429,12 @@ const AKTION = {
     z.monat = heuteYm(); render();
   },
   'budget-blick': (el) => oeffne({ art: 'budget-blick', kat: el.dataset.kat, monat: el.dataset.monat || heuteYm() }),
+  'bb-puffer': async (el) => {
+    const id = el.dataset.kat, vorher = z.daten.einstellungen.pufferKat; const an = vorher !== id; const k = R.kategorie(z.daten, id);
+    haptik('tick');
+    await aendern((d) => { if (an) d.einstellungen.pufferKat = id; else delete d.einstellungen.pufferKat; },
+      { text: an ? `${k ? k.name : 'Budget'} ist jetzt der Puffer${k && !(Number(k.budget) > 0) ? ' · gib ihm ein Budget, sonst bleibt nichts übrig' : ''}` : 'Kein fester Puffer mehr', haptik: false, rueckgaengig: (d) => { if (vorher) d.einstellungen.pufferKat = vorher; else delete d.einstellungen.pufferKat; } });
+  },
   'bb-weiter': async (el) => {
     const id = el.dataset.kat, wert = el.dataset.wert || null; const k0 = R.kategorie(z.daten, id); const vorher = k0 ? k0.weiterMit : undefined;
     haptik('tick');

@@ -144,15 +144,12 @@ object Widgets {
         } else {
             v.setViewVisibility(R.id.symbol, View.VISIBLE); v.setViewVisibility(R.id.symbolEmoji, View.GONE); v.setImageViewResource(R.id.symbol, symbol(kat.optString("symbol")))
         }
-        val rest = budget - ausgegeben - vorl
-        val restText = when {
-            budget <= 0 -> "− " + Logik.euro(ausgegeben + vorl)
-            rest >= 0 -> (if (mini) "" else "noch ") + Logik.euro(rest)
-            else -> Logik.euro(-rest) + (if (mini) " drüber" else " mehr als geplant")
-        }
+        val alleUe = Logik.uebergang(daten, ym, mapOf(kat.getString("id") to vorl.toDouble()))
+        val ue = alleUe[kat.getString("id")]
+        val (restText, restFarbe) = restAnzeige(alleUe, kat.getString("id"), budget, ausgegeben + vorl, mini)
         v.setTextViewText(R.id.rest, restText)
-        v.setTextColor(R.id.rest, if (budget > 0 && rest < 0 || budget <= 0 && ausgegeben + vorl > 0) ROT else 0xFFEEF2F0.toInt())
-        v.setImageViewBitmap(R.id.balken, balken(budget, ausgegeben, vorl.toDouble()))
+        v.setTextColor(R.id.rest, restFarbe)
+        v.setImageViewBitmap(R.id.balken, balkenUe(ue, budget, ausgegeben, vorl.toDouble()))
         val eintragen = PendingIntent.getActivity(ctx, 700000 + id, Kurzbefehle.eintragenIntent(ctx, kat.getString("id")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         if (mini) {
             v.setContentDescription(R.id.wurzel, kat.optString("name") + ": " + restText + ". Antippen zum Eintragen.")
@@ -241,9 +238,12 @@ object Widgets {
         v.setTextViewText(R.id.label, "AUSGEGEBEN IM " + Logik.MONATE_LANG[Logik.monatsNummer(ym) - 1].uppercase() + "  ✎")
         v.setTextViewText(R.id.betrag, if (ausgegeben + vorl > 0) "− " + Logik.euro(ausgegeben + vorl) else Logik.euro(0.0))
         v.setTextColor(R.id.betrag, if (ausgegeben + vorl > 0) ROT else 0xFFEEF2F0.toInt())
-        val rest = max(0.0, budget - ausgegeben - vorl)
-        v.setTextViewText(R.id.rest, if (budget > 0) "noch " + Logik.euro(rest) else "")
-        v.setImageViewBitmap(R.id.balken, balken(budget, ausgegeben, vorl.toDouble()))
+        val alleUe = Logik.uebergang(daten, ym, mapOf(kat.getString("id") to vorl.toDouble()))
+        val ue = alleUe[kat.getString("id")]
+        val (restText, restFarbe) = restAnzeige(alleUe, kat.getString("id"), budget, ausgegeben + vorl, false)
+        v.setTextViewText(R.id.rest, if (budget > 0 || (ue != null && ue.geliehen.isNotEmpty())) restText else "")
+        v.setTextColor(R.id.rest, restFarbe)
+        v.setImageViewBitmap(R.id.balken, balkenUe(ue, budget, ausgegeben, vorl.toDouble()))
         v.setOnClickPendingIntent(R.id.kopf, appOeffnen(ctx, 2))
         // v35: ‹ › wechseln die Kategorie dieses Widgets (Einstellung „Pfeile im Widget“, Standard aus)
         val pfeile = daten.optJSONObject("einstellungen")?.optBoolean("widgetPfeile", false) == true && Logik.budgetKategorien(daten).size > 1
@@ -284,7 +284,7 @@ object Widgets {
                 hatVorl -> vorherText
                 phase == "gebucht" && letzte != null -> Logik.euro(letzte.optDouble("betrag")).let { b -> rotBetrag("− $b gebucht. " + kat.optString("frage", "Wo?"), "− $b") }
                 letzte != null && System.currentTimeMillis() - WidgetZustand.letzteZeit(ctx, id) < ZULETZT_ZEIGEN_MS -> Logik.euro(letzte.optDouble("betrag")).let { b -> rotBetrag("Zuletzt: − $b · " + (letzte.optString("ort").takeIf { it.isNotEmpty() && it != "null" } ?: "ohne Ort"), "− $b") }
-                budget > 0 -> "noch " + Logik.euro(rest) + " von " + Logik.euro(budget)
+                budget > 0 -> restText.toString() + " · Budget " + Logik.euro(budget)
                 else -> "ohne Budget"
             })
         } else {
@@ -334,6 +334,50 @@ object Widgets {
             v.setOnClickPendingIntent(R.id.rueck2, aktion(ctx, id, "rueckgaengig", "", 31))
         }
         return v
+    }
+
+    // v48: Rest mit Budget-Übergang: „noch X“, „→ Sonstiges noch Y“ (lila), „X drüber“ (rot)
+    private const val LILA = 0xFFC3A6E0.toInt()
+    fun restAnzeige(alle: Map<String, Logik.UeInfo>, id: String, budget: Double, aus: Double, mini: Boolean): Pair<CharSequence, Int> {
+        val ue = alle[id]
+        if (ue == null) return Pair(if (budget > 0) "noch " + Logik.euro(max(0.0, budget - aus)) else "− " + Logik.euro(aus), 0xFFEEF2F0.toInt())
+        if (ue.drueber > 0.004) return Pair(Logik.euro(ue.drueber) + (if (mini) " drüber" else " mehr als geplant"), ROT)
+        if (ue.geliehen.isNotEmpty()) {
+            val z = ue.geliehen.last().first
+            val zRest = max(0.0, alle[z.optString("id")]?.cap ?: 0.0)
+            return Pair(if (mini) "→ " + Logik.euro(zRest) else "→ " + z.optString("name") + " noch " + Logik.euro(zRest), LILA)
+        }
+        if (budget <= 0) return Pair("− " + Logik.euro(aus), if (aus > 0) ROT else 0xFFEEF2F0.toInt())
+        return Pair((if (mini) "" else "noch ") + Logik.euro(max(0.0, ue.cap)), 0xFFEEF2F0.toInt())
+    }
+    /** v48: Balken mit Übergang: eigenes Budget (türkis), von anderen genutzt (lila, blass), aus dem Puffer (lila), drüber (rot); vorläufig gestreift. */
+    fun balkenUe(ue: Logik.UeInfo?, budget: Double, ausgegeben: Double, vorl: Double): Bitmap {
+        if (ue == null || (ue.geliehen.isEmpty() && ue.fremd <= 0.004 && ue.drueber <= 0.004)) return balken(budget, ausgegeben, vorl)
+        val b = 600; val h = 16
+        val bmp = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val form = Path().apply { addRoundRect(RectF(0f, 0f, b.toFloat(), h.toFloat()), h / 2f, h / 2f, Path.Direction.CW) }
+        c.clipPath(form)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x1AFFFFFF
+        c.drawRect(0f, 0f, b.toFloat(), h.toFloat(), p)
+        val geliehen = ue.geliehen.sumOf { it.second }
+        val basis = max(1.0, max(ue.b, ue.eigen + ue.fremd + geliehen + ue.drueber))
+        var x = 0f
+        fun stueck(betrag: Double, farbe: Int) { if (betrag <= 0.004) return; val w = (betrag / basis * b).toFloat(); p.color = farbe; c.drawRect(x, 0f, x + w, h.toFloat(), p); x += w }
+        stueck(ue.eigen, 0xFF7FD6C8.toInt())
+        stueck(ue.fremd, 0x8CC3A6E0.toInt())
+        stueck(geliehen, LILA)
+        stueck(ue.drueber, ROT)
+        if (vorl > 0) {
+            val w = (min(vorl, basis) / basis * b).toFloat(); val ende = x; val start = (ende - w).coerceAtLeast(0f)
+            c.save(); c.clipRect(start, 0f, ende, h.toFloat())
+            p.color = 0x66FFFFFF; p.strokeWidth = 5f
+            var sx = start - h
+            while (sx < ende + h) { c.drawLine(sx, h.toFloat(), sx + h, 0f, p); sx += 10f }
+            c.restore()
+        }
+        return bmp
     }
 
     /** Balken als Bild: ausgegeben (Akzent) + vorläufig (gestreift). */
