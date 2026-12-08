@@ -9,17 +9,11 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v48';
+export const APP_VERSION = 'finanz-v49';
 const NEU_IN_VERSION = [
-  'Neue Startseite: oben Konsum (was noch da ist, pro Tag, Budgets), darunter dein Spielraum für Extras, dein Geld gesamt und die nächsten Abbuchungen bis zum Gehalt.',
-  '„Was wäre, wenn …“: + 200 € oder − 300 € antippen, einmalig oder jeden Monat – die App zeigt den Spielraum danach.',
-  'Geplante Ausgaben gehen jetzt vom Spielraum ab.',
-  'Einnahmen, Ausgaben und Geldfluss auf einer Seite (drei Knöpfe auf der Startseite). Ausgaben mit Suche und Filtern, Geplantes nach Monat mit „1 Monat später“.',
-  'Budgets gehen ineinander über: Ist ein Budget leer, geht es im „Puffer“ weiter, in dessen Farbe. Im Budget unter „Wenn leer, weiter mit“ einstellen.',
-  'Notizen bei Ausgaben und Einnahmen. Die Suche findet sie.',
-  'Fixkosten: was dich jeder Posten pro Monat kostet, die teuren Monate und alles nach Datum.',
-  'Versicherungen: Leistungen eintragen (was abgesichert ist und was nicht) und „Kündigen bis“.',
-  'Einstellungen in Gruppen. Monatsende: liegt der Kontostand schon nach dem Monatsende vor (z. B. aus dem Kontoauszug), schließt die App den Monat selbst ab.'
+  'Puffer frei wählen: Budget öffnen → „Als Puffer für alle Budgets nutzen“ (z. B. Sonstiges). Ist ein anderes Budget leer, geht es dort weiter.',
+  'Die Budget-Widgets zeigen den Übergang: „→ Sonstiges noch X €“ in Lila, der Balken läuft in Lila weiter; der Puffer zeigt, was andere Budgets schon genommen haben.',
+  'Aus Version 48: neue Startseite, Einnahmen/Ausgaben/Geldfluss, Notizen, Fixkosten- und Versicherungsseite, Einstellungen in Gruppen, Monatsende automatisch mit Kontostand.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
