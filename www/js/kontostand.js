@@ -112,8 +112,9 @@ export function bewegungen(daten, bis) {
 // Noch nicht ausgegebenes Budget (nur Budgets vom Eingangskonto) – die Vorschau zieht es vorsichtig ab
 export function offeneBudgets(daten, s) {
   const kk = R.konsumKonto(daten);
+  const uebergang = R.budgetUebergang(daten, s);
   return (daten.kategorien || []).filter((k) => k.art === 'budget' && !R.istKonsum(daten, k, kk))
-    .map((k) => ({ kategorie: k, rest: rund(Math.max(0, (Number(k.budget) || 0) - R.ausgegebenIm(daten, s, k.id))) }))
+    .map((k) => { const ue = uebergang.get(k.id); return { kategorie: k, rest: rund(Math.max(0, ue ? ue.cap : (Number(k.budget) || 0) - R.ausgegebenIm(daten, s, k.id))) }; })
     .filter((x) => x.rest > 0);
 }
 

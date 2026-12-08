@@ -912,3 +912,78 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 .gf-summe-zahl small { font-size: var(--t-label); color: var(--grau); text-align: right; }
 .gf-balken { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--flaeche-2); }
 .gf-teil .grau-zahl { color: var(--grau); font-weight: 500; }
+
+/* v48: Notiz in Buchungen, Einstellungen in Gruppen */
+.eintrag .notiz { display: block; font-size: var(--t-label); color: var(--text); opacity: .85; font-style: italic; }
+.e-gruppe .label { padding-bottom: 4px; }
+.e-gruppe .posten:first-of-type { border-top: 0; }
+.e-gruppe .zwei { margin: 8px 0; }
+.bl-punkt { display: inline-block; width: 9px; height: 9px; border-radius: 5px; margin-right: 7px; vertical-align: 1px; }
+.mini.mini-teile .fremd { opacity: .55; }
+.mini.mini-teile span:last-child { border-radius: 0 3px 3px 0; }
+.mini.mini-teile span:only-child { border-radius: 3px; }
+.bl-warn { font-size: var(--t-label); margin: 6px 0 0; }
+/* v48: neue Startseite */
+.konsum-start .ks-kopf, .ab-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.link-knopf { background: none; border: 0; color: var(--akzent); font: inherit; font-size: var(--t-klein); padding: 10px 0; min-height: 44px; }
+.ks-zahl { font-size: var(--t-zahl-l); font-weight: 300; line-height: 1.1; display: flex; flex-direction: column; margin: 2px 0 6px; }
+.ks-zahl small { font-size: var(--t-klein); color: var(--gedaempft); font-weight: 400; margin-top: 4px; }
+.budget-leiste.ohne-rahmen { background: none; border: 0; padding: 0; margin: 0; box-shadow: none; }
+.spielraum-karte .sp-zahl { font-size: var(--t-zahl-l); font-weight: 300; line-height: 1.1; margin: 2px 0 4px; }
+.ww { border-top: 1px solid var(--rand-leise); margin-top: 10px; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ww-titel { font-size: var(--t-text); }
+.ww-modus { margin: 0; }
+.ww-ergebnis { background: var(--flaeche-1); border-radius: var(--r-klein); padding: 10px 12px; font-size: var(--t-text); line-height: 1.45; }
+.ww-ergebnis small { display: block; font-size: var(--t-label); color: var(--gedaempft); }
+.gesamt-kopf { display: flex; align-items: baseline; gap: 10px; width: 100%; background: none; border: 0; color: var(--text); font: inherit; padding: 4px 0 8px; min-height: 44px; text-align: left; }
+.gesamt-kopf .label { flex: 1; }
+.gesamt-kopf b { font-size: var(--t-titel-karte); font-weight: 500; }
+.gesamt-balken { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; margin: 2px 0 4px; }
+.gesamt-liste { display: flex; flex-direction: column; margin-top: 6px; }
+.gesamt-zeile { display: flex; align-items: center; gap: 10px; min-height: 44px; background: none; border: 0; border-top: 1px solid var(--rand-leise); color: var(--text); font: inherit; text-align: left; padding: 0; }
+.gesamt-zeile i { width: 9px; height: 9px; border-radius: 5px; flex: none; }
+.gesamt-zeile span { flex: 1; }
+.geld-knoepfe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 12px; }
+.geld-knoepfe .knopf { margin: 0; }
+.ab-zeile { display: grid; grid-template-columns: 50px 1fr auto; align-items: center; gap: 10px; width: 100%; min-height: 52px; background: none; border: 0; border-top: 1px solid var(--rand-leise); color: var(--text); font: inherit; text-align: left; padding: 4px 0; }
+.ab-tag { font-size: var(--t-klein); color: var(--gedaempft); line-height: 1.2; display: flex; flex-direction: column; min-width: 44px; }
+.ab-tag small { font-size: var(--t-mini); }
+.ab-n { display: flex; flex-direction: column; font-size: var(--t-text); line-height: 1.25; }
+.ab-n small { font-size: var(--t-label); color: var(--gedaempft); }
+.ab-b { white-space: nowrap; }
+.ab-karte .zwei { margin-top: 10px; }
+.einstellungen-knopf { margin-top: 4px; }
+/* v48: Einnahmen, Ausgaben, Fixkosten, Versicherungen */
+.geld-reiter { margin-bottom: 4px; }
+.ein-balken { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; align-items: end; height: 120px; }
+.ein-balken div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 120px; }
+.ein-balken span { width: 100%; border-radius: 4px; background: #5f9e6d; }
+.ein-balken small { font-size: var(--t-mini); color: var(--gedaempft); }
+.aus-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--t-label); color: var(--gedaempft); margin-top: 6px; }
+.aus-legende i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 5px; }
+.aus-tag { display: flex; justify-content: space-between; font-size: var(--t-label); color: var(--gedaempft); padding: 14px 0 4px; }
+.aus-liste .posten .bl-punkt, .posten .ab-tag { flex: none; }
+.posten small.notiz { color: var(--text); opacity: .85; font-style: italic; }
+.spaeter-knopf { margin: -4px 0 8px; align-self: flex-start; }
+.fk-teile { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: var(--t-klein); color: var(--gedaempft); margin-top: 6px; }
+.fk-teile b { color: var(--text); font-weight: 500; text-align: right; }
+.fk-monate { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; height: 86px; margin-top: 6px; }
+.fk-monate div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 86px; }
+.fk-monate span { width: 100%; border-radius: 3px; background: #5d6a6d; }
+.fk-monate span.teuer { background: var(--fehler); }
+.fk-monate small { font-size: var(--t-mini); color: var(--gedaempft); }
+.vers-block { border-top: 1px solid var(--flaeche-2); }
+.vers-block:first-child { border-top: 0; }
+.vers-block .posten { border-top: 0; }
+.leist { list-style: none; margin: 0 0 10px; padding: 0 0 0 4px; display: flex; flex-direction: column; gap: 6px; }
+.leist li { display: flex; gap: 10px; align-items: flex-start; font-size: var(--t-klein); line-height: 1.35; }
+.leist i { flex: none; width: 20px; height: 20px; border-radius: 10px; font-style: normal; font-size: var(--t-label); display: flex; align-items: center; justify-content: center; }
+.leist li.ja i { background: #1f3327; color: #8fd6a0; }
+.leist li.nein i { background: #3a2522; color: #ef9a8f; }
+.leist-dazu { margin: -2px 0 10px; }
+.bl-zeile { width: 100%; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(84px, auto); }
+.bl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seite-innen > .umschalter.breit, .ww .umschalter.breit { flex: none; }
+.umschalter.breit.zwei-r { grid-template-columns: repeat(2, 1fr); }
+.gf + .knopf { margin-top: 18px; }
+.bl-zeile { grid-template-columns: minmax(0, 1.6fr) minmax(0, .8fr) minmax(84px, auto); gap: 10px; }

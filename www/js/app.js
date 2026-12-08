@@ -9,22 +9,17 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v47';
+export const APP_VERSION = 'finanz-v48';
 const NEU_IN_VERSION = [
-  'Neue Startseite „Geldfluss“: oben die Einnahmen, in der Mitte alles, was reinkommt, darunter vier Ströme – Fixkosten, Konsum, Vermögen und Übrig.',
-  'Einen Strom antippen: Er teilt sich in seine Teile auf. Ein Teil antippen öffnet die Einzelheiten zum Ändern.',
-  'Den Punkt in der Mitte antippen: So verteilt sich dein Geld in diesem Monat.',
-  'Die alte Startseite mit Kacheln gibt es weiter: unten „Zur Übersicht mit Kacheln“ oder in den Einstellungen.',
-  'Budget-Widget in neuen Größen: als eine Zeile (4 × 1) mit + 5 / + 10 oder als einzelne Kachel (1 × 1) – Widget lange drücken und kleiner ziehen.',
-  'Aus Version 46: Abos pausieren: im Abo unter „Mehr“ Monate eintragen oder „3 Monate ab jetzt“. In der Pause wird nichts abgebucht und nichts gezählt',
-  'Aus Version 46: Abos bekommen einen Zweck (Unterhaltung, Lernen und Arbeit, Alltag). Oben in „Abos“ siehst du die Summe je Zweck',
-  'Aus Version 46: Kontostand: geplante Ausgaben mit Monat werden jetzt mit abgezogen. Kartenzahlungen der letzten Tage zeigen „noch nicht abgebucht“',
-  'Aus Version 46: Wochenende: Hinweis, was am Wochenende mit Karte bezahlt wurde und erst Montag oder Dienstag abgebucht wird',
-  'Aus Version 46: Neu: Zinseszins-Rechner in den Einstellungen',
-  'Aus Version 46: Einstellungen: Aufteil-Vorschlag („✂ Tabak dabei?“) lässt sich ausschalten',
-  'Aus Version 46: Auswertung: Karte „Tags im Monat“ zeigt, wie viel z. B. unnötig war und wo. Im Verlauf findest du sie mit der Suche „#unnötig“',
-  'Aus Version 46: Schon einmal aufgeteilt (z. B. Tanken und Tabak)? Dann reicht ein Tipp: „✂ Tabak dabei? 8 €“',
-  'Aus Version 46: Einstellungen: „Geteilt mit jemandem“ lässt sich ausblenden'
+  'Neue Startseite: oben Konsum (was noch da ist, pro Tag, Budgets), darunter dein Spielraum für Extras, dein Geld gesamt und die nächsten Abbuchungen bis zum Gehalt.',
+  '„Was wäre, wenn …“: + 200 € oder − 300 € antippen, einmalig oder jeden Monat – die App zeigt den Spielraum danach.',
+  'Geplante Ausgaben gehen jetzt vom Spielraum ab.',
+  'Einnahmen, Ausgaben und Geldfluss auf einer Seite (drei Knöpfe auf der Startseite). Ausgaben mit Suche und Filtern, Geplantes nach Monat mit „1 Monat später“.',
+  'Budgets gehen ineinander über: Ist ein Budget leer, geht es im „Puffer“ weiter, in dessen Farbe. Im Budget unter „Wenn leer, weiter mit“ einstellen.',
+  'Notizen bei Ausgaben und Einnahmen. Die Suche findet sie.',
+  'Fixkosten: was dich jeder Posten pro Monat kostet, die teuren Monate und alles nach Datum.',
+  'Versicherungen: Leistungen eintragen (was abgesichert ist und was nicht) und „Kündigen bis“.',
+  'Einstellungen in Gruppen. Monatsende: liegt der Kontostand schon nach dem Monatsende vor (z. B. aus dem Kontoauszug), schließt die App den Monat selbst ab.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -175,7 +170,20 @@ function pruefeMonatsende() {
   if (vm < z.daten.einstellungen.startMonat || R.monatAbgeschlossen(z.daten, vm)) return;
   if (R.uebrigIm(z.daten, vm).uebrig < 5) return;
   z.monatsendeGefragt = true;
+  // v48 (Wunsch Jan): Ist der Kontostand vom Girokonto schon von nach dem Monatsende (z. B. aus dem CSV-Kontoauszug),
+  // steckt der Rest darin: Monat selbst abschließen statt fragen. Alles andere stünde als Umsatz im Auszug.
+  if (restImKontostand(vm)) {
+    const ek = z.daten.eingangskonto;
+    aendern((d) => { d.einstellungen.abgeschlossen = (d.einstellungen.abgeschlossen || []).concat([vm]); d.einstellungen.autoAbgeschlossen = (d.einstellungen.autoAbgeschlossen || []).concat([vm]); },
+      { text: `${monatsName(vm)} abgeschlossen: Rest liegt laut Kontostand vom ${Number(ek.standDatum.slice(8))}.${Number(ek.standDatum.slice(5, 7))}. auf dem Girokonto`, haptik: false,
+        rueckgaengig: (d) => { d.einstellungen.abgeschlossen = (d.einstellungen.abgeschlossen || []).filter((x) => x !== vm); d.einstellungen.autoAbgeschlossen = (d.einstellungen.autoAbgeschlossen || []).filter((x) => x !== vm); } });
+    return;
+  }
   AKTION.monatsende({ dataset: { wert: vm } });
+}
+function restImKontostand(s) {
+  const ek = z.daten.eingangskonto;
+  return !!(ek && ek.standDatum && ek.standDatum > monatEnde(s));
 }
 const letzterTag = (s) => (s === heuteYm() ? heute() : monatEnde(s));
 
@@ -207,7 +215,7 @@ function render() {
   const a = $app();
   if (!a) return;
   if (z.daten) R.monatsBeginn(z.daten); // v43: Monat von Gehalt zu Gehalt
-  a.innerHTML = kopf() + (z.ansicht === 'monat' ? (gfAn() && !z.bearbeiten ? geldflussAnsicht() : monatAnsicht()) : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht())
+  a.innerHTML = kopf() + (z.ansicht === 'monat' ? (gfAn() && !z.bearbeiten ? startSeite() : monatAnsicht()) : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht())
     + (z.bearbeiten ? '' : fabHtml());
   renderEbenen();
 }
@@ -360,29 +368,40 @@ function monatTeile(s = z.monat) {
   const geplantKarte = s >= heuteYm() ? geplantHtml(s, pruefung) : '';
   const einnahmenKarte = einnahmenHtml(s);
 
-  const sicherung = `<section class="karte">
-    <div class="label">Einstellungen und Sicherung</div>
-    <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.budgetLeisteAus}" data-a="budgetleiste"><span class="t">Budgets unter „Bleibt übrig“ zeigen<br><span class="klein">Antippen einer Zeile zeigt die Buchungen, dort auch eintragen</span></span><span class="spur"></span></button>
+  // v48 (Wunsch Jan): Einstellungen in Gruppen statt einer langen Seite
+  const ezeile = (aktion, name, unter = '', wert = '') => `<button class="posten" data-a="${aktion}"${wert ? ` data-wert="${wert}"` : ''}><span class="t"><span class="n">${name}</span>${unter ? `<small>${unter}</small>` : ''}</span>${PFEIL}</button>`;
+  const gruppe = (titel, inhalt) => `<section class="karte e-gruppe"><div class="label">${titel}</div>${inhalt}</section>`;
+  const anzOffen = R.offeneListe(z.daten).length, hAus = (z.daten.einstellungen.hinweiseAus || []).length;
+  const sicherung = gruppe('Einlesen',
+      ezeile('csv', 'Kontoauszug (CSV)', 'Buchungen aus der Bank übernehmen')
+      + ezeile('kontostand', 'Kontostand', 'Stand vom Girokonto eintragen')
+      + ezeile('ds-abr', 'Abrechnung (PDF)', 'Gehalt prüfen und eintragen')
+      + ezeile('ds-pdf', 'Monatsübersicht (PDF)', 'Stunden und Zuschläge'))
+    + gruppe('Rechnen und Planen',
+      ezeile('gehaltsrechner', 'DRK-Gehaltsrechner', 'Netto schätzen')
+      + ezeile('dienste', 'Dienste und Gehalt', DI.schaetzenAn(z.daten) ? 'Gehalt aus Diensten schätzen · an' : 'Gehalt aus dem Dienstplan schätzen')
+      + ezeile('zinseszins', 'Zinseszins-Rechner')
+      + ezeile('auswertung', 'Auswertung der Ausgaben'))
+    + gruppe('Verträge und Schulden',
+      ezeile('bereich', 'Fixkosten', 'wann und wie viel abgebucht wird', 'fixkosten')
+      + ezeile('bereich', 'Versicherungen', 'mit Leistungen und Kündigungsfrist', 'versicherungen')
+      + ezeile('bereich', 'Abos', '', 'abos')
+      + ezeile('bereich', 'Schulden', '', 'schulden')
+      + ezeile('offene', 'Offene Beträge', anzOffen ? anzOffen + ' offen' : ''))
+    + gruppe('Sicherung',
+      `<p class="hinweistext">Alle Daten liegen nur auf diesem Handy. Exportiere ab und zu eine Sicherung, z. B. vor dem Löschen der App.${z.daten.einstellungen.letzteSicherung ? ' Zuletzt: ' + esc(z.daten.einstellungen.letzteSicherung) + '.' : ''}</p>
+      <div class="zwei"><button class="knopf" data-a="export">Exportieren</button><button class="knopf" data-a="import">Importieren</button></div>`
+      + ezeile('hinweise', 'Hinweise und Warnungen', hAus ? hAus + ' aus' : 'alle an')
+      + ezeile('einfuehrung-erneut', 'Einführung erneut durchgehen')
+      + (z.daten.beispiel ? '<button class="knopf leise" data-a="beispiel-weg">Beispieldaten entfernen</button>' : ''))
+    + gruppe('Anzeige und Eintragen', `
     ${gehaltsmonatSchalter()}
+    <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.budgetLeisteAus}" data-a="budgetleiste"><span class="t">Budgets auf der Startseite zeigen<br><span class="klein">Antippen einer Zeile zeigt die Buchungen, dort auch eintragen</span></span><span class="spur"></span></button>
     <button class="schalter" role="switch" aria-checked="${!!z.daten.einstellungen.widgetPfeile}" data-a="widgetpfeile"><span class="t">Kategorie im Widget wechseln<br><span class="klein">‹ › neben dem Namen im Budget-Widget</span></span><span class="spur"></span></button>
     <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.teilenAus}" data-a="teilenaus"><span class="t">„Geteilt mit jemandem“ beim Eintragen zeigen<br><span class="klein">Aus = nur „Auf zwei Kategorien aufteilen“ und Tags</span></span><span class="spur"></span></button>
-    <button class="schalter" role="switch" aria-checked="${gfAn()}" data-a="startansicht" data-wert="${gfAn() ? 'kacheln' : 'fluss'}"><span class="t">Startseite „Geldfluss“<br><span class="klein">aus = Übersicht mit Kacheln wie bisher</span></span><span class="spur"></span></button>
     <button class="schalter" role="switch" aria-checked="${!z.daten.einstellungen.auSchnellAus}" data-a="auschnellaus"><span class="t">Aufteil-Vorschlag beim Eintragen<br><span class="klein">z. B. „✂ Tabak dabei?“, wenn du eine Kategorie schon einmal aufgeteilt hast</span></span><span class="spur"></span></button>
-    <button class="knopf" data-a="auswertung">📊 Auswertung der Ausgaben</button>
-    <button class="knopf" data-a="zinseszins">📈 Zinseszins-Rechner</button>
-    <button class="knopf" data-a="gehaltsrechner">🧮 DRK-Gehaltsrechner</button>
-    <div class="zwei"><button class="knopf" data-a="ds-abr">📄 Abrechnung einlesen</button><button class="knopf" data-a="ds-pdf">📄 Monatsübersicht</button></div>
-    <div class="zwei"><button class="knopf" data-a="kontostand">🏦 Kontostand</button><button class="knopf" data-a="csv">📥 Kontoauszug (CSV)</button></div>
-    <div class="zwei"><button class="knopf" data-a="bereich" data-wert="versicherungen">🛡️ Versicherungen</button><button class="knopf" data-a="bereich" data-wert="schulden">💸 Schulden</button></div>
-    <button class="knopf" data-a="dienste">📅 Dienste und Gehalt schätzen${DI.schaetzenAn(z.daten) ? ' · an' : ''}</button>
-    <button class="knopf" data-a="hinweise">🔔 Hinweise und Warnungen${(z.daten.einstellungen.hinweiseAus || []).length ? ' · ' + (z.daten.einstellungen.hinweiseAus || []).length + ' aus' : ''}</button>
-    <button class="knopf" data-a="offene">? Offene Beträge${R.offeneListe(z.daten).length ? ' (' + R.offeneListe(z.daten).length + ')' : ''}</button>
-    <button class="knopf" data-a="einfuehrung-erneut">Einführung erneut durchgehen</button>
-    <p class="hinweistext">Alle Daten liegen nur auf diesem Handy. Exportiere ab und zu eine Sicherung, z. B. vor dem Löschen der App.${z.daten.einstellungen.letzteSicherung ? ' Zuletzt: ' + esc(z.daten.einstellungen.letzteSicherung) + '.' : ''}</p>
-    <div class="zwei"><button class="knopf" data-a="export">Exportieren</button><button class="knopf" data-a="import">Importieren</button></div>
-    ${z.daten.beispiel ? '<button class="knopf leise" data-a="beispiel-weg">Beispieldaten entfernen</button>' : ''}
-    <div class="klein" style="font-size:var(--t-mini)">${APP_VERSION}</div>
-  </section>`;
+    <button class="schalter" role="switch" aria-checked="${z.daten.einstellungen.startAnsicht === 'kacheln'}" data-a="startansicht" data-wert="${z.daten.einstellungen.startAnsicht === 'kacheln' ? 'neu' : 'kacheln'}"><span class="t">Alte Startseite mit Kacheln<br><span class="klein">aus = neue Startseite (Konsum, Spielraum, Abbuchungen)</span></span><span class="spur"></span></button>
+    <div class="klein" style="font-size:var(--t-mini);padding:8px 0">${APP_VERSION}</div>`);
 
   return { s, r, pruefung, rk, hatJaehrliche, nav, freiKarte, konten: ruecklageKarte + konsumKarte + sparKarten, liste, geplantKarte, einnahmenKarte, sicherung };
 }
@@ -434,36 +453,84 @@ function gehaltsmonatSchalter() {
     : 'Geht, sobald beim Gehalt ein fester Tag eingetragen ist (Gehalt antippen → „an einem Tag“).';
   return `<button class="schalter" role="switch" aria-checked="${an}" data-a="gehaltsmonat" ${tag > 1 || an ? '' : 'disabled'}><span class="t">Monat von Gehalt zu Gehalt<br><span class="klein">${esc(text)}</span></span><span class="spur"></span></button>`;
 }
-function budgetLeiste(s) {
-  const ks = budgetKats().filter((k) => Number(k.budget) > 0 || R.ausgegebenIm(z.daten, s, k.id) > 0);
-  if (!ks.length || s !== heuteYm() || z.daten.einstellungen.budgetLeisteAus) return '';
+// v48: Farbe je Budget, damit ein Übergang („weiter aus Puffer“) in der Farbe des anderen Budgets weiterläuft
+const BUDGET_FARBEN = ['#7fd6c8', '#c9d27a', '#7fb3e8', '#e7b28a', '#e6a3c4', '#d6a07f', '#a7c4a0', '#b9b0e6'];
+function budgetFarbe(k) {
+  if (k.farbe) return k.farbe;
+  if (/puffer/i.test(k.name || '')) return '#c3a6e0';
+  const i = budgetKats().findIndex((x) => x.id === k.id);
+  return BUDGET_FARBEN[(i < 0 ? 0 : i) % BUDGET_FARBEN.length];
+}
+const PUFFER_WARNUNG = 10;
+function budgetZeile(k, x, s, opt = {}) {
+  const { aus, b } = x;
+  const breite = (v) => (b ? Math.min(100, v / b * 100) : 0);
+  const geliehen = x.geliehen.reduce((a, g) => a + g.betrag, 0);
+  let balken, rest, warn = false;
+  if (geliehen > 0 || x.drueber > 0) {
+    // voll: eigenes Budget, dann der Teil aus dem anderen Budget in dessen Farbe, dann rot
+    const ges = Math.max(aus, 0.01);
+    balken = `<span style="width:${(x.eigen / ges * 100).toFixed(1)}%;background:${budgetFarbe(k)}"></span>${x.geliehen.map((g) => `<span style="width:${(g.betrag / ges * 100).toFixed(1)}%;background:${budgetFarbe(g.kategorie)}"></span>`).join('')}${x.drueber > 0 ? `<span style="width:${(x.drueber / ges * 100).toFixed(1)}%;background:var(--fehler)"></span>` : ''}`;
+    const g = x.geliehen[x.geliehen.length - 1];
+    rest = x.drueber > 0 ? `${R.euroRund(x.drueber)} drüber` : `→ ${esc(g.kategorie.name)}`;
+    warn = x.drueber > 0;
+  } else {
+    balken = `<span style="width:${breite(x.eigen).toFixed(1)}%;background:${budgetFarbe(k)}"></span>${x.fremd > 0 ? `<span class="fremd" style="width:${breite(x.fremd).toFixed(1)}%;background:${budgetFarbe(x.fremdVon[0].kategorie)}"></span>` : ''}${x.weg > 0 ? `<span class="blass" style="width:${Math.min(100 - breite(x.eigen), breite(x.weg)).toFixed(1)}%"></span>` : ''}`;
+    rest = b ? (x.cap - (x.weg || 0) > 0.004 ? 'noch ' + R.euroRund(x.cap - (x.weg || 0)) : 'aufgebraucht') : rausZ(aus, true);
+    warn = !b && aus > 0;
+  }
+  const unter = x.fremd > 0 ? `<small class="bl-weg">− ${R.euroRund(x.fremd)} für ${esc(x.fremdVon.map((f) => f.kategorie.name).join(', '))}</small>`
+    : x.weg >= 0.5 ? `<small class="bl-weg">− ${R.euroRund(x.weg)} für ${esc(x.fuer)}</small>`
+    : geliehen > 0 ? `<small class="bl-weg">${R.euroRund(geliehen)} aus ${esc(x.geliehen.map((g) => g.kategorie.name).join(', '))}</small>` : '';
+  const restFarbe = geliehen > 0 && !warn ? ` style="color:${budgetFarbe(x.geliehen[x.geliehen.length - 1].kategorie)}"` : '';
+  return `<button class="bl-zeile" data-a="budget-blick" data-kat="${esc(k.id)}" data-monat="${esc(s)}" aria-label="${esc(k.name)}: Buchungen ansehen"><span class="bl-name"><i class="bl-punkt" style="background:${budgetFarbe(k)}"></i>${esc(mitEmoji(k) + k.name)}</span>
+      <span class="mini mini-teile">${balken}</span>
+      <span class="bl-rest ${warn ? 'warn' : ''}"><span${restFarbe}>${rest}</span>${unter}</span></button>`;
+}
+function pufferWarnung(info) {
+  const leer = [...info.values()].filter((x) => /puffer/i.test(x.kategorie.name || '') && x.b > 0 && x.cap - (x.weg || 0) < PUFFER_WARNUNG);
+  return leer.length && hinweisAn('puffer') ? `<p class="warn-text bl-warn">⚠ ${esc(leer[0].kategorie.name)} fast leer: noch ${R.euroRund(Math.max(0, leer[0].cap))}. Danach wird es rot.</p>` : '';
+}
+function budgetLeiste(s, opt = {}) {
+  const ks = budgetKats().filter((k) => (opt.nurKonsum === undefined || R.istKonsum(z.daten, k) === opt.nurKonsum) && (Number(k.budget) > 0 || R.ausgegebenIm(z.daten, s, k.id) > 0));
+  if (!ks.length || s !== heuteYm() || (z.daten.einstellungen.budgetLeisteAus && !opt.immer)) return '';
   const info = budgetAusgleich(s, ks);
-  return `<section class="karte budget-leiste"><div class="bl-kopf"><span class="label">Budgets im ${esc(monatsName(s))}</span><span class="klein">antippen = Details</span></div>${ks.map((k) => {
-    const x = info.get(k.id); const { aus, b } = x; const ueber = b > 0 && aus > b;
-    const breite = (v) => (b ? Math.min(100, v / b * 100) : 0);
-    const fest = breite(aus); const blass = x.weg > 0 ? Math.min(100 - fest, breite(x.weg)) : 0;
-    const wegText = x.weg > 0 ? `<small class="bl-weg">− ${R.euroRund(x.weg)} für ${esc(x.fuer)}</small>` : '';
-    return `<button class="bl-zeile" data-a="budget-blick" data-kat="${esc(k.id)}" aria-label="${esc(k.name)}: Buchungen ansehen"><span class="bl-name">${esc(mitEmoji(k) + k.name)}</span>
-      <span class="mini mini-teile"><span style="width:${fest.toFixed(1)}%${ueber ? ';background:var(--fehler)' : ''}"></span>${blass > 0 ? `<span class="blass" style="width:${blass.toFixed(1)}%"></span>` : ''}</span>
-      <span class="bl-rest ${ueber || (!b && aus > 0) ? 'warn' : ''}">${b ? (ueber ? R.euroRund(aus - b) + ' mehr als geplant' : 'noch ' + R.euroRund(b - aus)) : rausZ(aus, true)}${wegText}</span></button>`;
-  }).join('')}</section>`;
+  const zeilen = ks.map((k) => budgetZeile(k, info.get(k.id), s)).join('');
+  if (opt.nurZeilen) return zeilen + pufferWarnung(info);
+  return `<section class="karte budget-leiste"><div class="bl-kopf"><span class="label">Budgets im ${esc(monatsName(s))}</span><span class="klein">antippen = Details</span></div>${zeilen}${pufferWarnung(info)}</section>`;
 }
 // v42 (Wunsch Jan): Was in einem Budget zu viel ausgegeben wurde, fehlt auf demselben Konto in den anderen Budgets.
-// Verteilt wird nach dem, was dort noch übrig ist. Budget 0 mit Ausgaben zählt ganz als „zu viel“.
+// v48: zuerst übernimmt das eingestellte Budget („weiter mit“, Standard: Puffer). Nur was danach ohne Ziel übrig ist
+// (keine Einstellung und kein Puffer) wird wie bisher auf die anderen verteilt, nach dem, was dort noch übrig ist.
 function budgetAusgleich(s, ks) {
+  const ue = R.budgetUebergang(z.daten, s);
   const info = new Map();
-  for (const k of ks) { const aus = R.ausgegebenIm(z.daten, s, k.id); const b = Number(k.budget) || 0; info.set(k.id, { aus, b, rest: Math.max(0, b - aus), ueber: Math.max(0, aus - b), weg: 0, fuer: '' }); }
+  for (const k of ks) { const x = ue.get(k.id); x.weg = 0; x.fuer = ''; x.rest = x.cap; info.set(k.id, x); }
   const konten = new Map();
   for (const k of ks) { const kid = k.kontoId || ''; if (!konten.has(kid)) konten.set(kid, []); konten.get(kid).push(k); }
   for (const liste of konten.values()) {
-    const ueber = liste.filter((k) => info.get(k.id).ueber > 0);
-    const summe = ueber.reduce((a, k) => a + info.get(k.id).ueber, 0);
-    const pool = liste.reduce((a, k) => a + info.get(k.id).rest, 0);
+    const ueber = liste.filter((k) => info.get(k.id).drueber > 0 && k.weiterMit !== 'kein' && !R.weiterZiel(z.daten, k));
+    const summe = ueber.reduce((a, k) => a + info.get(k.id).drueber, 0);
+    const pool = liste.reduce((a, k) => a + info.get(k.id).cap, 0);
     if (!summe || !pool) continue;
     const fuer = ueber.length === 1 ? ueber[0].name : ueber.length + ' andere';
-    for (const k of liste) { const x = info.get(k.id); if (x.rest > 0) { x.weg = Math.round(Math.min(x.rest, summe * x.rest / pool) * 100) / 100; x.fuer = fuer; } }
+    for (const k of liste) { const x = info.get(k.id); if (x.cap > 0) { x.weg = Math.round(Math.min(x.cap, summe * x.cap / pool) * 100) / 100; x.fuer = fuer; } }
   }
   return info;
+}
+// v48: „Wenn leer, weiter mit …“ im Budget-Blick
+function weiterHtml(k, s) {
+  if (!(Number(k.budget) > 0)) return '';
+  const x = R.budgetUebergang(z.daten, s).get(k.id);
+  const andere = budgetKats().filter((o) => o.id !== k.id && R.istKonsum(z.daten, o) === R.istKonsum(z.daten, k) && Number(o.budget) > 0);
+  const auto = R.weiterZiel(z.daten, Object.assign({}, k, { weiterMit: undefined }));
+  const wahl = k.weiterMit || '';
+  const chips = [['', auto ? `Automatisch (${auto.name})` : 'Automatisch (verteilen)']].concat(andere.map((o) => [o.id, o.name]), [['kein', 'Nichts (dann rot)']])
+    .map(([id, t]) => `<button class="chip" data-a="bb-weiter" data-kat="${esc(k.id)}" data-wert="${esc(id)}" aria-pressed="${wahl === id}">${esc(t)}</button>`).join('');
+  const info = [x.geliehen.length ? `Weiter aus ${x.geliehen.map((g) => `${g.kategorie.name}: ${R.euroRund(g.betrag)}`).join(', ')}` : '',
+    x.fremd > 0 ? `${R.euroRund(x.fremd)} davon für ${x.fremdVon.map((f) => f.kategorie.name).join(', ')}` : '',
+    x.drueber > 0 ? `${R.euroRund(x.drueber)} drüber, kein Budget mehr frei` : ''].filter(Boolean).join(' · ');
+  return `<div class="label">Wenn leer, weiter mit</div><div class="chips">${chips}</div>${info ? `<p class="hinweistext">${esc(info)}</p>` : ''}`;
 }
 function monatAnsicht() {
   const t = monatTeile(z.monat);
@@ -658,6 +725,212 @@ function geldflussHtml(s) {
     ${quelle ? teilHtml + leer : '<p class="gf-hinweis">Tippe auf Fixkosten, Konsum oder Vermögen, um die einzelnen Teile zu sehen.</p>'}
   </section>`;
 }
+// ---------- v48: neue Startseite (Wunsch Jan: „ich öffne die App und erkenne nichts direkt“) ----------
+// Reihenfolge nach Alltag: 1. Konsum (noch, pro Tag, Budgets), 2. Spielraum für Extras mit „Was wäre, wenn“,
+// 3. Geld gesamt, 4. Einnahmen/Ausgaben/Geldfluss, 5. nächste Abbuchungen bis zum Gehalt.
+const kurzTag = (d) => Number(d.slice(8)) + '.' + Number(d.slice(5, 7)) + '.';
+function spielraum() {
+  const h = heute(), s = heuteYm();
+  const v = K.vorschau(z.daten, h);
+  const pruefung = R.wunschPruefung(z.daten, s);
+  const ue = R.budgetUebergang(z.daten, s);
+  const puffer = [...ue.values()].filter((x) => /puffer/i.test(x.kategorie.name || '') && x.b > 0).reduce((a, x) => a + Math.max(0, x.cap), 0);
+  const geplant = R.geplantAusFrei(z.daten, s, pruefung);
+  if (v) {
+    const ziel = v.gehalt && v.vorGehalt ? v.vorGehalt : v.tiefster;
+    const giro = Math.min(v.heute, ziel.stand);
+    return { wert: giro + puffer, giro, puffer, geplant, mitKonto: true, gehalt: v.gehalt, name: v.name,
+      text: `${giro < 0 ? `Auf dem ${esc(v.name)} fehlen ${R.euroRund(-giro)}` : `${R.euroRund(giro)} bleiben auf dem ${esc(v.name)}`}${v.gehalt ? ` bis zum Gehalt am ${kurzTag(v.gehalt.datum).slice(0, -1)}` : ''}${puffer > 0 ? `, dazu ${R.euroRund(puffer)} im Puffer` : ''}.${geplant > 0 ? ` Geplantes (${R.euroRund(geplant)}) ist schon abgezogen.` : ''}` };
+  }
+  const r = R.monatsRechnung(z.daten, s);
+  const wert = r.frei - geplant + puffer;
+  return { wert, giro: r.frei - geplant, puffer, geplant, mitKonto: false,
+    text: `So viel bleibt im ${esc(monatsName(s))} übrig (gerechnet)${geplant > 0 ? `, Geplantes (${R.euroRund(geplant)}) schon abgezogen` : ''}${puffer > 0 ? `, dazu ${R.euroRund(puffer)} im Puffer` : ''}. Mit dem Kontostand wird es genauer.` };
+}
+function normalerSpielraum(m) {
+  const pruefung = R.wunschPruefung(z.daten, heuteYm());
+  return R.monatsRechnung(z.daten, m).frei - R.geplantAusFrei(z.daten, m, pruefung);
+}
+function wasWennHtml() {
+  const ww = z.wasWenn || { betrag: 0, modus: 'einmal' };
+  const nm = R.ymPlus(heuteYm(), 1), normal = normalerSpielraum(nm);
+  const chips = [200, 100, -100, -300].map((b) => `<button class="chip" data-a="ww-betrag" data-wert="${b}" aria-pressed="${ww.betrag === b}">${b > 0 ? '+ ' : '− '}${Math.abs(b)} €</button>`).join('');
+  let ergebnis = '<small>Tippe einen Betrag an: mehr Gehalt (+) oder eine größere Ausgabe (−).</small>';
+  if (ww.betrag) {
+    const neu = normal + ww.betrag;
+    ergebnis = ww.modus === 'monat'
+      ? `Jeden Monat ≈ <b class="${neu < 0 ? 'minus-zahl' : ''}">${vzRund(neu)}</b> statt ${vzRund(normal)}<small>Auf 12 Monate: ${ww.betrag > 0 ? '+ ' : '− '}${R.euroRund(Math.abs(ww.betrag) * 12)}</small>`
+      : `Im ${esc(monatsName(nm))} ≈ <b class="${neu < 0 ? 'minus-zahl' : ''}">${vzRund(neu)}</b> statt ${vzRund(normal)}<small>Danach wieder ≈ ${vzRund(normal)} im Monat.</small>`;
+  }
+  return `<div class="ww"><div class="ww-titel">Was wäre, wenn …</div><div class="chips">${chips}</div>
+    <div class="umschalter breit zwei-r ww-modus"><button data-a="ww-modus" data-wert="einmal" aria-pressed="${ww.modus !== 'monat'}">einmalig</button><button data-a="ww-modus" data-wert="monat" aria-pressed="${ww.modus === 'monat'}">jeden Monat</button></div>
+    <div class="ww-ergebnis">${ergebnis}</div></div>`;
+}
+function gesamtGeld() {
+  const h = heute(), teile = [];
+  const v = K.vorschau(z.daten, h);
+  if (v) teile.push({ name: v.name, b: v.heute, farbe: '#e8eeec', aktion: 'data-a="kontostand"' });
+  const u = R.konsumKonto(z.daten) ? R.konsumUebersicht(z.daten, h) : null;
+  if (u) teile.push({ name: u.konto.name, b: u.stand, farbe: '#c3a6e0', aktion: 'data-a="bereich" data-wert="konsum"' });
+  const rk = R.ruecklage(z.daten);
+  if (rk) teile.push({ name: rk.name || 'Rücklage', b: R.ruecklageStand(z.daten, h), farbe: '#8d9895', aktion: 'data-a="ruecklage"' });
+  R.sparratenNormal(z.daten).filter((sp) => R.kontoArt(sp) === 'sparen').forEach((sp) => teile.push({ name: sp.name, b: R.sparStand(sp, h, z.daten), farbe: '#7fb3e8', aktion: `data-a="sparkonto" data-id="${esc(sp.id)}"` }));
+  return teile;
+}
+function gesamtKarte() {
+  const t = gesamtGeld();
+  if (!t.length) return '';
+  const summe = t.reduce((a, x) => a + x.b, 0), plus = t.reduce((a, x) => a + Math.max(0, x.b), 0) || 1;
+  const auf = !!z.gesamtAuf;
+  return `<section class="karte gesamt-karte"><button class="gesamt-kopf" data-a="gesamt-auf" aria-expanded="${auf}"><span class="label">Dein Geld gesamt</span><b>${vzRund(summe)}</b>${auf ? ICON.hoch : ICON.runter}</button>
+    <div class="gesamt-balken">${t.filter((x) => x.b > 0).map((x) => `<span style="flex:${(x.b / plus * 100).toFixed(2)};background:${x.farbe}"></span>`).join('')}</div>
+    ${auf ? `<div class="gesamt-liste">${t.map((x) => `<button class="gesamt-zeile" ${x.aktion}><i style="background:${x.farbe}"></i><span>${esc(x.name)}</span><b class="${x.b < 0 ? 'minus-zahl' : ''}">${vzRund(x.b)}</b></button>`).join('')}</div>` : ''}</section>`;
+}
+function abbuchungenKarte() {
+  const h = heute(), v = K.vorschau(z.daten, h);
+  const bis = v && v.gehalt ? v.gehalt.datum : null;
+  const alle = R.naechsteAbbuchungen(z.daten, h).filter((n) => n.betrag > 0);
+  const vorGehalt = bis ? alle.filter((n) => n.datum < bis) : [];
+  const liste = (vorGehalt.length >= 3 ? vorGehalt : alle).slice(0, Math.max(4, Math.min(6, vorGehalt.length)));
+  const summe = vorGehalt.reduce((a, n) => a + n.betrag, 0);
+  const rk = R.ruecklage(z.daten);
+  const zeile = (n) => `<button class="ab-zeile" data-a="fixkosten" data-id="${esc(n.fixkosten.id)}"><span class="ab-tag">${kurzTag(n.datum)}<small>${WT[new Date(n.datum + 'T12:00:00').getDay()]}</small></span><span class="ab-n">${esc(n.fixkosten.name)}<small>${esc([n.fixkosten.wieOft === 'monatlich' ? '' : (R.RHYTHMUS_TEXT[n.fixkosten.wieOft] || '') + (rk ? ' · zahlt die Rücklage' : ''), n.verschoben ? `fällig ${kurzTag(n.faellig)}` : ''].filter(Boolean).join(' · '))}</small></span><span class="ab-b minus-zahl">− ${R.euro(n.betrag)}</span></button>`;
+  return `<section class="karte ab-karte"><div class="ab-kopf"><span class="label">Nächste Abbuchungen</span>${bis ? `<span class="klein">bis Gehalt: ${R.euroRund(summe)}</span>` : ''}</div>
+    ${liste.length ? liste.map(zeile).join('') : '<p class="hinweistext">Keine Fixkosten eingetragen.</p>'}
+    <div class="zwei"><button class="knopf" data-a="bereich" data-wert="fixkosten">Alle Fixkosten</button><button class="knopf" data-a="bereich" data-wert="versicherungen">Versicherungen</button></div></section>`;
+}
+function konsumKarte() {
+  const h = heute(), s = heuteYm();
+  const u = R.konsumKonto(z.daten) ? R.konsumUebersicht(z.daten, h) : null;
+  const zeilen = budgetLeiste(s, { nurKonsum: u ? true : undefined, nurZeilen: true, immer: true });
+  if (!u && !zeilen) return '';
+  let gross, klein;
+  if (u) {
+    gross = u.stand < 0 ? `<span class="minus-zahl">${R.euroRund(-u.stand)} überzogen</span>` : `noch ${R.euroRund(u.stand)}`;
+    klein = u.stand > 0 ? `≈ ${R.euroRund(u.proTag)} pro Tag · bis ${kurzTag(u.naechster)}` : `bis ${kurzTag(u.naechster)}`;
+  } else {
+    const ue = R.budgetUebergang(z.daten, s);
+    const rest = [...ue.values()].filter((x) => x.b > 0).reduce((a, x) => a + x.cap - x.drueber, 0);
+    gross = rest < 0 ? `<span class="minus-zahl">${R.euroRund(-rest)} drüber</span>` : `noch ${R.euroRund(rest)}`;
+    klein = 'in deinen Budgets';
+  }
+  return `<section class="karte konsum-start"><div class="ks-kopf"><span class="label">${u ? 'Konsum' : 'Budgets'}</span><button class="link-knopf" data-a="bereich" data-wert="konsum">Alle Budgets ›</button></div>
+    <div class="ks-zahl">${gross}<small>${klein}</small></div>
+    <div class="budget-leiste ohne-rahmen">${zeilen}</div></section>`;
+}
+function startSeite() {
+  const t = monatTeile(z.monat);
+  const s = t.s;
+  if (s !== heuteYm()) {
+    // andere Monate: die Monatsrechnung wie bisher, dazu der Weg zu Einnahmen/Ausgaben/Geldfluss
+    return t.nav + t.freiKarte + geldKnoepfe() + `<div class="fab-platz"></div>`;
+  }
+  const vk = (z.vorschlaege || []).length ? `<button class="karte vorschlag-karte" data-a="vorschlaege"><span class="vk-glocke">🔔</span><span class="mitte"><b>${z.vorschlaege.length === 1 ? '1 Zahlung erkannt' : z.vorschlaege.length + ' Zahlungen erkannt'} <span class="beta">BETA</span></b><span class="klein">Antippen zum Prüfen und Buchen</span></span>${ICON.rechts}</button>` : '';
+  const gf = (hinweisAn('gehalt') ? gehaltFrageKarte() : '') + konsumRestKarte() + wochenendKarte() + efFortsetzenKarte();
+  const sp = spielraum();
+  const spKarte = `<section class="karte spielraum-karte"><div class="label">Spielraum für Extras</div>
+    <div class="sp-zahl ${sp.wert < 0 ? 'minus-zahl' : ''}">${sp.wert < 0 ? '− ' : ''}${R.euroRund(Math.abs(sp.wert))}</div>
+    <p class="hinweistext">${sp.text}</p>
+    ${sp.mitKonto ? '' : '<button class="knopf klein akzent" data-a="kontostand">🏦 Kontostand eintragen</button>'}
+    ${wasWennHtml()}</section>`;
+  return t.nav + gf + vk + konsumKarte() + spKarte + gesamtKarte() + geldKnoepfe() + abbuchungenKarte() + sicherungKarte()
+    + `<button class="knopf leise einstellungen-knopf" data-a="bereich" data-wert="einstellungen">Einstellungen und Werkzeuge</button><div class="fab-platz"></div>`;
+}
+function geldKnoepfe() {
+  return `<div class="geld-knoepfe"><button class="knopf" data-a="geld" data-wert="ein"><span class="plus-zahl">Einnahmen</span></button><button class="knopf" data-a="geld" data-wert="aus"><span class="minus-zahl">Ausgaben</span></button><button class="knopf" data-a="geld" data-wert="fluss">Geldfluss</button></div>`;
+}
+// ---------- v48: Seite „Einnahmen · Ausgaben · Geldfluss“ ----------
+function geldSeite() {
+  const tab = z.geldTab || 'aus', s = z.monat;
+  const reiter = `<nav class="umschalter breit geld-reiter" aria-label="Ansicht">${[['ein', 'Einnahmen'], ['aus', 'Ausgaben'], ['fluss', 'Geldfluss']].map(([id, t]) => `<button data-a="geld-tab" data-wert="${id}" aria-pressed="${tab === id}">${t}</button>`).join('')}</nav>
+    <p class="hinweistext">${esc(monatsName(s))} ${R.ymTeile(s).jahr}</p>`;
+  let inhalt;
+  if (tab === 'ein') inhalt = einnahmenTab(s);
+  else if (tab === 'fluss') inhalt = geldflussHtml(s) + `<button class="knopf" data-a="gf-mitte">Rechnung des Monats</button>`;
+  else inhalt = ausgabenTab(s);
+  return reiter + inhalt + '<div class="fab-platz"></div>' + fabHtml(tab === 'ein' ? 'einnahmen' : '');
+}
+function einnahmenTab(s) {
+  const r = R.monatsRechnung(z.daten, s, { vorbei: s < heuteYm() });
+  const monate = [];
+  for (let i = 5; i >= 0; i--) { const m = R.ymPlus(s, -i); if (m >= z.daten.einstellungen.startMonat) monate.push({ m, b: R.monatsRechnung(z.daten, m, { vorbei: m < heuteYm() }).einkommen }); }
+  const max = Math.max(1, ...monate.map((x) => x.b)), schnitt = monate.length ? monate.reduce((a, x) => a + x.b, 0) / monate.length : 0;
+  const verlauf = monate.length > 1 ? `<section class="karte"><div class="ab-kopf"><span class="label">Letzte ${monate.length} Monate</span><span class="klein">Ø ${R.euroRund(schnitt)}</span></div>
+    <div class="ein-balken">${monate.map((x) => `<div><small>${(x.b / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })}k</small><span style="height:${Math.max(4, x.b / max * 80).toFixed(0)}px"></span><small>${R.MONATE_KURZ[R.ymTeile(x.m).monat - 1]}</small></div>`).join('')}</div></section>` : '';
+  return `<section class="karte ring"><div class="label">Einnahmen im ${esc(monatsName(s))}</div><div class="grosszahl plus-zahl">+ ${R.euroRund(r.einkommen)}</div>${r.geplantRein > 0 ? `<p class="hinweistext">dazu + ${R.euroRund(r.geplantRein)} nur geplant</p>` : ''}</section>`
+    + einnahmenHtml(s) + verlauf;
+}
+function ausgabenDaten(s) {
+  const h = heute(), bisHeute = s < heuteYm() ? '9999' : h;
+  const r = R.monatsRechnung(z.daten, s, { vorbei: s < heuteYm() });
+  const zeilen = [];
+  for (const b of R.buchungenIm(z.daten, s)) {
+    const k = R.kategorie(z.daten, b.kategorieId);
+    zeilen.push({ datum: b.zeit.slice(0, 10), zeit: b.zeit, art: 'buchung', b, k, betrag: Number(b.betrag) || 0, name: b.ort || (k ? k.name : 'Ausgabe') });
+  }
+  let kommt = 0;
+  for (const g of r.gruppen.filter((x) => x.art === 'fix')) for (const p of g.posten.filter((x) => x.zaehlt && x.betrag > 0)) {
+    const a = R.abbuchungIm(p.fixkosten, s);
+    if (a.gebucht > bisHeute) { kommt += p.betrag; continue; }
+    zeilen.push({ datum: a.gebucht, zeit: a.gebucht + 'T00:00:00', art: 'fix', f: p.fixkosten, k: g.kategorie, betrag: p.betrag, name: p.fixkosten.name });
+  }
+  zeilen.sort((a, b) => (a.zeit < b.zeit ? 1 : a.zeit > b.zeit ? -1 : 0));
+  return { zeilen, kommt };
+}
+function ausgabenTab(s) {
+  const unter = z.geldUnter || 'ausgegeben';
+  const kopf = `<div class="umschalter breit zwei-r"><button data-a="geld-unter" data-wert="ausgegeben" aria-pressed="${unter === 'ausgegeben'}">Ausgegeben</button><button data-a="geld-unter" data-wert="geplant" aria-pressed="${unter === 'geplant'}">Geplant</button></div>`;
+  if (unter === 'geplant') return kopf + geplantTab();
+  const d = ausgabenDaten(s);
+  const summe = d.zeilen.reduce((a, x) => a + x.betrag, 0);
+  const jeKat = new Map();
+  d.zeilen.forEach((x) => { const id = x.art === 'fix' ? '__fix' : x.k ? x.k.id : '?'; jeKat.set(id, (jeKat.get(id) || 0) + x.betrag); });
+  const teile = [...jeKat.entries()].sort((a, b) => b[1] - a[1]).map(([id, b]) => { const k = id === '__fix' ? null : R.kategorie(z.daten, id); return { name: id === '__fix' ? 'Fixkosten' : k ? k.name : 'Unbekannt', b, farbe: id === '__fix' ? '#ef9a8f' : k ? budgetFarbe(k) : '#a0aba8' }; });
+  const karte = `<section class="karte ring"><div class="label">Ausgegeben im ${esc(monatsName(s))}</div><div class="grosszahl minus-zahl">− ${R.euroRund(summe)}</div>
+    ${d.kommt > 0 ? `<p class="hinweistext">${R.euroRund(d.kommt)} Fixkosten kommen noch</p>` : ''}
+    <div class="gesamt-balken">${teile.map((t) => `<span style="flex:${t.b.toFixed(2)};background:${t.farbe}"></span>`).join('')}</div>
+    <div class="aus-legende">${teile.slice(0, 8).map((t) => `<span><i style="background:${t.farbe}"></i>${esc(t.name)} ${R.euroRund(t.b)}</span>`).join('')}</div></section>`;
+  const f = z.geldFilter || 'alle';
+  const chips = [['alle', 'Alle'], ['konsum', 'Budgets'], ['fix', 'Fixkosten']].concat(tagListe().map((t) => ['#' + t, '#' + t]))
+    .map(([id, t]) => `<button class="chip" data-a="geld-filter" data-wert="${esc(id)}" aria-pressed="${f === id}">${esc(t)}</button>`).join('');
+  return kopf + karte + `<input id="geld-suche" class="eingabe" type="search" enterkeyhint="search" autocomplete="off" placeholder="Suchen: Ort, Notiz, #tag, Betrag" aria-label="Ausgaben durchsuchen" value="${esc(z.geldSuche || '')}">
+    <div class="chips">${chips}</div><div id="geld-liste">${ausgabenListe(s)}</div>`;
+}
+function ausgabenListe(s) {
+  const d = ausgabenDaten(s), f = z.geldFilter || 'alle', t = (z.geldSuche || '').trim().toLowerCase();
+  const passt = (x) => {
+    if (f === 'fix' && x.art !== 'fix') return false;
+    if (f === 'konsum' && x.art !== 'buchung') return false;
+    if (f.startsWith('#') && !(x.b && (x.b.tags || []).includes(f.slice(1)))) return false;
+    if (!t) return true;
+    const heu = [x.name, x.k ? x.k.name : '', x.b ? x.b.notiz || '' : '', x.b ? (x.b.tags || []).map((y) => '#' + y).join(' ') : '', String(x.betrag).replace('.', ',')].join(' ').toLowerCase();
+    return t.split(',').map((w) => w.trim()).filter(Boolean).some((w) => heu.includes(w));
+  };
+  const tage = new Map();
+  d.zeilen.filter(passt).forEach((x) => { if (!tage.has(x.datum)) tage.set(x.datum, []); tage.get(x.datum).push(x); });
+  if (!tage.size) return '<p class="leerzustand">Nichts gefunden.</p>';
+  return `<section class="karte liste aus-liste">${[...tage.entries()].map(([tag, l]) => `<div class="aus-tag"><span>${esc(tagMitWoche(tag))}</span><span>− ${R.euro(l.reduce((a, x) => a + x.betrag, 0))}</span></div>`
+    + l.map((x) => x.art === 'fix'
+      ? `<button class="posten" data-a="fixkosten" data-id="${esc(x.f.id)}"><i class="bl-punkt" style="background:#ef9a8f"></i><span class="t"><span class="n">${esc(x.name)}</span><small>Fixkosten · ${esc(x.k.name)}</small></span><span class="b minus-zahl">− ${R.euro(x.betrag)}</span></button>`
+      : `<button class="posten" data-a="buchung" data-id="${esc(x.b.id)}"><i class="bl-punkt" style="background:${x.k ? budgetFarbe(x.k) : '#a0aba8'}"></i><span class="t"><span class="n">${esc(x.name)}</span><small>${esc([x.k ? x.k.name : '', x.b.gesamt ? 'geteilt' : ''].filter(Boolean).join(' · '))}${x.b.tags && x.b.tags.length ? ' · ' + esc(tagsText(x.b)) : ''}</small>${x.b.notiz ? `<small class="notiz">${esc(x.b.notiz)}</small>` : ''}</span><span class="b">${betragHtml(x.b, rausZ(x.betrag))}</span></button>`).join('')).join('')}</section>`;
+}
+function geplantTab() {
+  const pruefung = R.wunschPruefung(z.daten, heuteYm());
+  const liste = R.offeneWuensche(z.daten);
+  const monate = [...new Set(liste.map((w) => (w.monat && w.monat < heuteYm() ? heuteYm() : w.monat || '')))].sort((a, b) => (!a ? 1 : !b ? -1 : a < b ? -1 : 1));
+  const gruppen = monate.map((m) => {
+    const ws = liste.filter((w) => (w.monat && w.monat < heuteYm() ? heuteYm() : w.monat || '') === m);
+    let kopf;
+    if (!m) kopf = '<div class="ab-kopf"><span class="label">Monat noch offen</span></div>';
+    else {
+      const danach = m === heuteYm() ? spielraum().wert : normalerSpielraum(m);
+      kopf = `<div class="ab-kopf"><span class="label">${esc(monatsName(m))} ${R.ymTeile(m).jahr}</span><span class="klein ${danach < 0 ? 'warn-text' : ''}">Spielraum danach ≈ ${vzRund(danach)}</span></div>${danach < 0 && hinweisAn('geplant') ? `<p class="warn-text bl-warn">Es fehlen ≈ ${R.euroRund(-danach)}. Verschieben oder aus dem Sparen nehmen.</p>` : ''}`;
+    }
+    return `<section class="karte geplant-karte">${kopf}${ws.map((w) => wunschZeile(w, pruefung, m || heuteYm()) + (m ? `<button class="knopf klein leise spaeter-knopf" data-a="wunsch-spaeter" data-id="${esc(w.id)}">1 Monat später</button>` : '')).join('')}</section>`;
+  }).join('');
+  return (gruppen || '<p class="leerzustand">Nichts geplant.</p>') + `<button class="knopf akzent" data-a="wunsch-neu" data-monat="${heuteYm()}">${ICON.plus} Kauf planen</button>
+    <p class="hinweistext">Geplantes geht vom Spielraum auf der Startseite ab. Mit einem Preisbereich (z. B. 250–300) rechnet die App mit dem oberen Wert.</p>`;
+}
 function geldflussAnsicht() {
   const t = monatTeile(z.monat);
   const s = t.s;
@@ -709,7 +982,7 @@ function breiteKachel(typ, titel, wert, unter, k, zeilen, ziel) {
 // ---------- Schnell eintragen (＋ unten rechts) ----------
 const FAB_ICON = '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 function fabHtml(art) {
-  const ziel = { versicherungen: ['vers-neu', 'Versicherung hinzufügen'], schulden: ['schuld-neu', 'Schulden eintragen'], abos: ['abo-neu', 'Abo hinzufügen'], einnahmen: ['eintragen', 'Einnahme eintragen', 'einnahme'], konten: ['eintragen', 'Übertrag eintragen', 'uebertrag'] }[art] || ['eintragen', 'Ausgabe, Einnahme, Übertrag oder Abo eintragen', ''];
+  const ziel = { fixkosten: ['fixkosten-neu', 'Fixkosten hinzufügen'], versicherungen: ['vers-neu', 'Versicherung hinzufügen'], schulden: ['schuld-neu', 'Schulden eintragen'], abos: ['abo-neu', 'Abo hinzufügen'], einnahmen: ['eintragen', 'Einnahme eintragen', 'einnahme'], konten: ['eintragen', 'Übertrag eintragen', 'uebertrag'] }[art] || ['eintragen', 'Ausgabe, Einnahme, Übertrag oder Abo eintragen', ''];
   return `<button class="fab" data-a="${ziel[0]}" ${ziel[2] ? `data-wert="${ziel[2]}"` : ''} aria-label="${ziel[1]}">${FAB_ICON}</button>`;
 }
 
@@ -732,34 +1005,88 @@ function kontoZeilen(r) {
 }
 
 // ---------- v34: Versicherungen ----------
+// v48: Leistungen einer Versicherung: [{ text, ja }] – im Formular als Text, eine pro Zeile, „–“ = nicht dabei
+function leistungenZuText(l) { return (l || []).map((x) => (x.ja === false ? '– ' : '') + x.text).join('\n'); }
+function leistungenAusText(t) { return String(t || '').split('\n').map((z1) => z1.trim()).filter(Boolean).map((z1) => (/^[-–—]\s*/.test(z1) ? { text: z1.replace(/^[-–—]\s*/, ''), ja: false } : { text: z1.replace(/^[✓+]\s*/, ''), ja: true })).slice(0, 20); }
 function istVersicherung(f) { const k = R.kategorie(z.daten, f.kategorieId); return f.kategorieId === 'versicherungen' || !!(k && /versicher/i.test(k.name)); }
 function versListe(s) {
   return z.daten.fixkosten.filter(istVersicherung).map((f) => ({ f, laeuft: R.laeuftIm(f, s), proMonat: R.monatsAnteil(f, s) })).sort((a, b) => b.proMonat - a.proMonat);
+}
+// v48: Kündigen-bis = nächste Fälligkeit minus Kündigungsfrist (bei jährlichen Verträgen meist der Ablauf); nur ein Anhalt
+const FRIST_TAGE = { '2w': 14, '1m': 30, '3m': 91 };
+function kuendigenBis(f) {
+  if (!f.kuendigungsfrist || !FRIST_TAGE[f.kuendigungsfrist] || f.endetAm) return null;
+  const n = R.naechsteAbbuchungen({ fixkosten: [f] }, heute())[0]; if (!n) return null;
+  const d = new Date(n.faellig + 'T12:00:00'); d.setDate(d.getDate() - FRIST_TAGE[f.kuendigungsfrist]);
+  const bis = R.datumText ? R.datumText(d) : d.toISOString().slice(0, 10);
+  const tage = Math.round((d - new Date(heute() + 'T12:00:00')) / 864e5);
+  return tage < 0 ? null : { bis, tage };
 }
 function versicherungenHtml(s) {
   const alle = versListe(s);
   const laufend = alle.filter((x) => x.laeuft), vorbei = alle.filter((x) => !x.laeuft);
   const monat = laufend.reduce((a, x) => a + x.proMonat, 0);
+  const monatlichAb = laufend.filter((x) => x.f.wieOft === 'monatlich').reduce((a, x) => a + x.proMonat, 0);
   const frist = { '2w': '2 Wochen', '1m': '1 Monat', '3m': '3 Monate' };
   const zeile = (x) => {
     const f = x.f;
     const n = R.naechsteAbbuchungen({ fixkosten: [f] }, heute())[0];
+    const kb = x.laeuft ? kuendigenBis(f) : null;
     const info = [R.rhythmusBeschreibung(f), n ? `nächste ${WT[new Date(n.datum + 'T12:00:00').getDay()]} ${Number(n.datum.slice(8))}. ${R.MONATE_KURZ[Number(n.datum.slice(5, 7)) - 1]}${n.datum.slice(0, 4) !== heute().slice(0, 4) ? ' ' + n.datum.slice(0, 4) : ''}` : '', f.kuendigungsfrist && frist[f.kuendigungsfrist] ? 'Kündigungsfrist ' + frist[f.kuendigungsfrist] : ''].filter(Boolean).join(' · ');
     const einmal = f.wieOft !== 'monatlich' && n ? `<small class="pro">${rausSatz(n.betrag)} ${esc(R.RHYTHMUS_TEXT[f.wieOft] || '')}</small>` : `<small class="pro">pro Monat</small>`;
-    return `<button class="posten ${x.laeuft ? '' : 'grau'}" data-a="fixkosten" data-id="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten"><span class="t"><span class="n">${esc(f.name)}</span><small>${esc(info)}${planText(f, s)}</small>${geteiltHtml(f)}</span><span class="b">${f.offen ? betragHtml(f) : `<span class="minus-zahl">${f.wieOft === 'monatlich' ? '' : '≈ '}− ${R.euro(Math.round(x.proMonat * 100) / 100)}</span>${f.wieOft === 'monatlich' ? einmal : '<small class="pro">pro Monat</small>' + einmal}`}</span>${PFEIL}</button>`;
+    const leist = (f.leistungen || []).length ? `<ul class="leist">${f.leistungen.map((l) => `<li class="${l.ja === false ? 'nein' : 'ja'}"><i>${l.ja === false ? '–' : '✓'}</i>${esc(l.text)}</li>`).join('')}</ul>`
+      : x.laeuft ? `<button class="knopf klein leise leist-dazu" data-a="fixkosten" data-id="${esc(f.id)}">Leistungen eintragen</button>` : '';
+    return `<div class="vers-block"><button class="posten ${x.laeuft ? '' : 'grau'}" data-a="fixkosten" data-id="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten"><span class="t"><span class="n">${esc(f.name)}</span><small>${esc(info)}${planText(f, s)}</small>${kb ? `<small class="${kb.tage <= 42 && hinweisAn('kuendigung') ? 'warn' : ''}">Kündigen bis ${esc(kurzTag(kb.bis))}${kb.tage <= 42 ? ` (in ${kb.tage} Tagen)` : ''}</small>` : ''}${geteiltHtml(f)}</span><span class="b">${f.offen ? betragHtml(f) : `<span class="minus-zahl">${f.wieOft === 'monatlich' ? '' : '≈ '}− ${R.euro(Math.round(x.proMonat * 100) / 100)}</span>${f.wieOft === 'monatlich' ? einmal : '<small class="pro">pro Monat</small>' + einmal}`}</span>${PFEIL}</button>${leist}</div>`;
   };
   return `<section class="karte ring abo-kopf">
-      <div class="label">Versicherungen zusammen</div>
-      <div class="grosszahl" style="font-size:var(--t-zahl-xl)"><span class="minus-zahl">− ${R.euroRund(monat)}</span><small style="font-size:var(--t-text);color:var(--gedaempft)"> pro Monat</small></div>
-      <div class="hinweistext">${rausSatz(monat * 12, true)} im Jahr · ${laufend.length === 1 ? '1 Vertrag' : laufend.length + ' Verträge'}${R.ruecklage(z.daten) ? ' · jährliche zahlt das Rücklagenkonto' : ''}</div>
+      <div class="label">Versicherungen kosten dich pro Monat</div>
+      <div class="grosszahl" style="font-size:var(--t-zahl-xl)"><span class="minus-zahl">≈ − ${R.euroRund(monat)}</span></div>
+      <div class="hinweistext">${rausSatz(monat * 12, true)} im Jahr · ${laufend.length === 1 ? '1 Vertrag' : laufend.length + ' Verträge'}${monatlichAb > 0 ? ` · davon jeden Monat abgebucht: ${R.euroRund(monatlichAb)}` : ''}${R.ruecklage(z.daten) ? ' · jährliche zahlt das Rücklagenkonto' : ''}</div>
     </section>
     <section class="karte liste">${laufend.length ? laufend.map(zeile).join('') : '<div class="leer-zeile" style="border:0">Noch keine Versicherungen. Mit ＋ unten rechts eine anlegen.</div>'}
       ${vorbei.length ? `<div class="unterkopf">Beendet</div>${vorbei.map(zeile).join('')}` : ''}
     </section>
-    <p class="hinweistext">Hier stehen alle Fixkosten der Kategorie „Versicherungen“. Antippen = ändern, Erhöhung planen, Kündigungsfrist eintragen.</p>`;
+    <p class="hinweistext">Hier stehen alle Fixkosten der Kategorie „Versicherungen“. Antippen = ändern, Leistungen und Kündigungsfrist eintragen. „Kündigen bis“ ist ein Anhalt aus der nächsten Fälligkeit, maßgeblich ist dein Vertrag.</p>`;
 }
-
-// ---------- v34: Schulden ----------
+// ---------- v48: Seite Fixkosten ----------
+function fixkostenSeite() {
+  const h = heute(), s = heuteYm();
+  const laufend = z.daten.fixkosten.filter((f) => R.laeuftIm(f, s) && !R.pausiertIm?.(f, s));
+  const proMonat = laufend.reduce((a, f) => a + R.monatsAnteil(f, s), 0);
+  const fest = laufend.filter((f) => f.wieOft === 'monatlich').reduce((a, f) => a + R.monatsAnteil(f, s), 0);
+  const anz = laufend.filter((f) => f.wieOft === 'monatlich').length;
+  const monate = []; for (let i = 0; i < 12; i++) { const m = R.ymPlus(s, i); monate.push({ m, b: z.daten.fixkosten.filter((f) => R.laeuftIm(f, m) && R.wirdAbgebuchtIm(f, m)).reduce((a, f) => a + R.eigenerBetrag(f, m), 0) }); }
+  const max = Math.max(1, ...monate.map((x) => x.b)), schnitt = monate.reduce((a, x) => a + x.b, 0) / 12;
+  const teuer = monate.filter((x) => x.b > schnitt * 1.15).sort((a, b) => b.b - a.b).slice(0, 3);
+  const kopf = `<section class="karte ring"><div class="label">Fixkosten kosten dich pro Monat</div>
+    <div class="grosszahl minus-zahl">≈ − ${R.euroRund(proMonat)}</div>
+    <div class="fk-teile"><span>Jeden Monat fest (${anz})</span><b>${R.euroRund(fest)}</b><span>Jährliche und vierteljährliche, auf den Monat umgerechnet (${laufend.length - anz})</span><b>${R.euroRund(proMonat - fest)}</b><span>Im Jahr</span><b>${R.euroRund(proMonat * 12)}</b></div>
+    <div class="label" style="margin-top:10px">Was wirklich abgebucht wird</div>
+    <div class="fk-monate">${monate.map((x) => `<div><span style="height:${Math.max(3, x.b / max * 64).toFixed(0)}px" class="${x.b > schnitt * 1.15 ? 'teuer' : ''}"></span><small>${R.MONATE_KURZ[R.ymTeile(x.m).monat - 1].slice(0, 1)}</small></div>`).join('')}</div>
+    ${teuer.length ? `<p class="hinweistext">Teure Monate: ${teuer.map((x) => `${R.MONATE_LANG[R.ymTeile(x.m).monat - 1]} ${R.euroRund(x.b)}`).join(', ')}.${R.ruecklage(z.daten) ? ' Die Rücklage fängt die jährlichen Posten ab.' : ''}</p>` : ''}</section>`;
+  const sort = z.fkSort || 'datum';
+  const reiter = `<div class="umschalter breit zwei-r"><button data-a="fk-sort" data-wert="datum" aria-pressed="${sort === 'datum'}">Nach Datum</button><button data-a="fk-sort" data-wert="kosten" aria-pressed="${sort === 'kosten'}">Nach Kosten pro Monat</button></div>`;
+  const posten = (f, datum, betrag, fertig, extra) => `<button class="posten ${fertig ? 'grau' : ''}" data-a="fixkosten" data-id="${esc(f.id)}"><span class="ab-tag">${kurzTag(datum)}<small>${WT[new Date(datum + 'T12:00:00').getDay()]}</small></span><span class="t"><span class="n">${esc(f.name)}</span><small>${esc(fertig ? 'abgebucht' : extra || R.rhythmusBeschreibung(f))}</small></span><span class="b"><span class="minus-zahl">− ${R.euro(betrag)}</span>${f.wieOft !== 'monatlich' ? `<small class="pro">≈ ${R.euro(Math.round(R.monatsAnteil(f, s) * 100) / 100)} / Monat</small>` : ''}</span></button>`;
+  let liste = '';
+  if (sort === 'datum') {
+    const eintraege = [];
+    for (let i = 0; i < 12; i++) {
+      const m = R.ymPlus(s, i);
+      for (const f of z.daten.fixkosten) {
+        if (!R.laeuftIm(f, m) || !R.wirdAbgebuchtIm(f, m) || (i >= 2 && f.wieOft === 'monatlich')) continue;
+        const a = R.abbuchungIm(f, m); const b = R.eigenerBetrag(f, m); if (!(b > 0)) continue;
+        eintraege.push({ f, m, datum: a.gebucht, faellig: a.faellig, b, fertig: a.gebucht < h, gruppe: i === 0 ? monatsName(m) : i === 1 ? monatsName(m) : 'Später im Jahr' });
+      }
+    }
+    eintraege.sort((x, y) => (x.datum < y.datum ? -1 : x.datum > y.datum ? 1 : 0));
+    const gruppen = [...new Set(eintraege.map((x) => x.gruppe))];
+    liste = gruppen.map((g) => `<div class="aus-tag"><span>${esc(g)}</span><span>− ${R.euroRund(eintraege.filter((x) => x.gruppe === g).reduce((a, x) => a + x.b, 0))}</span></div>` + eintraege.filter((x) => x.gruppe === g).map((x) => posten(x.f, x.datum, x.b, x.fertig, x.datum !== x.faellig ? `${R.rhythmusBeschreibung(x.f)} · fällig ${kurzTag(x.faellig)}` : '')).join('')).join('');
+  } else {
+    const l = laufend.map((f) => ({ f, m: R.monatsAnteil(f, s) })).sort((a, b) => b.m - a.m), mx = Math.max(1, ...l.map((x) => x.m));
+    liste = l.map((x) => `<button class="posten" data-a="fixkosten" data-id="${esc(x.f.id)}"><span class="t"><span class="n">${esc(x.f.name)}</span><small>${esc(R.rhythmusBeschreibung(x.f))}</small><span class="mini"><span style="width:${(x.m / mx * 100).toFixed(1)}%;background:var(--fehler)"></span></span></span><span class="b minus-zahl">${x.f.wieOft === 'monatlich' ? '' : '≈ '}− ${R.euro(Math.round(x.m * 100) / 100)}</span></button>`).join('');
+  }
+  return kopf + reiter + `<section class="karte liste">${liste || '<div class="leer-zeile" style="border:0">Noch keine Fixkosten.</div>'}</section>`;
+}
 function schuldenHtml() {
   const alle = z.daten.schulden || [];
   const offen = alle.filter((x) => R.schuldOffen(x) > 0.004), fertig = alle.filter((x) => R.schuldOffen(x) <= 0.004);
@@ -824,7 +1151,7 @@ function abosHtml(s) {
     <p class="hinweistext">Neues Abo: ＋ unten rechts. Gekündigt? Abo antippen → „Mehr“ → „Endet am“ eintragen. Ab dann zählt es nicht mehr.</p>`;
 }
 
-const BEREICH_TITEL = { versicherungen: 'Versicherungen', schulden: 'Schulden', konsum: 'Konsum', ausgaben: 'Ausgaben', konten: 'Konten', einnahmen: 'Einnahmen', geplant: 'Geplante Ausgaben', abos: 'Abos', einstellungen: 'Einstellungen' };
+const BEREICH_TITEL = { fixkosten: 'Fixkosten', versicherungen: 'Versicherungen', schulden: 'Schulden', konsum: 'Konsum', ausgaben: 'Ausgaben', konten: 'Konten', einnahmen: 'Einnahmen', geplant: 'Geplante Ausgaben', abos: 'Abos', einstellungen: 'Einstellungen' };
 function bereichHtml(eb) {
   const t = monatTeile(z.monat);
   const kopf = `<p class="hinweistext">${esc(monatsName(z.monat))} ${R.ymTeile(z.monat).jahr}</p>`;
@@ -835,6 +1162,7 @@ function bereichHtml(eb) {
   else if (eb.typ === 'einnahmen') inhalt = t.einnahmenKarte;
   else if (eb.typ === 'abos') inhalt = abosHtml(z.monat);
   else if (eb.typ === 'versicherungen') inhalt = versicherungenHtml(z.monat);
+  else if (eb.typ === 'fixkosten') inhalt = fixkostenSeite();
   else if (eb.typ === 'schulden') inhalt = schuldenHtml();
   else if (eb.typ === 'geplant') inhalt = t.s >= heuteYm() ? t.geplantKarte : '<div class="leerzustand">Für vergangene Monate lässt sich nichts mehr planen.</div>';
   else inhalt = erkennungKarte() + t.sicherung;
@@ -986,7 +1314,7 @@ function verlaufListe() {
         : `<button class="knopf klein leise" data-a="buchung" data-id="${esc(e.id)}">Ändern</button>`;
       const geteilt = e.gesamt ? `<span class="geteilt">geteilt${e.teiltMit ? ' mit ' + esc(e.teiltMit) : ''} · gesamt ${R.euro(e.gesamt)} · ${e.zurueckErhalten ? '✓ zurückbekommen' : R.euro(Math.round((e.gesamt - e.betrag) * 100) / 100) + ' offen'}</span>` : '';
       const mk = e.tags && e.tags.length ? `<span class="mk">${esc(tagsText(e))}</span>` : '';
-      return `<div class="eintrag"><div class="t"><b>${esc(kat ? kat.name : 'Unbekannt')} · ${betragHtml(e, rausZ(e.betrag))}</b><span>${esc(e.zeit.slice(11, 16))} · ${esc(e.ort || 'ohne Ort')} · ${R.euro(e.vorher, false)} → ${R.euro(e.nachher)}</span>${geteilt}${mk}</div>${knopf}</div>`;
+      return `<div class="eintrag"><div class="t"><b>${esc(kat ? kat.name : 'Unbekannt')} · ${betragHtml(e, rausZ(e.betrag))}</b><span>${esc(e.zeit.slice(11, 16))} · ${esc(e.ort || 'ohne Ort')} · ${R.euro(e.vorher, false)} → ${R.euro(e.nachher)}</span>${e.notiz ? `<span class="notiz">${esc(e.notiz)}</span>` : ''}${geteilt}${mk}</div>${knopf}</div>`;
     }).join('')}</section>`;
   }
   if (filtert) {
@@ -1761,7 +2089,9 @@ const HINWEISE = [
   ['sparziel', 'Sparziel', 'wenn die Rate für ein Sparziel nicht reicht'],
   ['gehalt', 'Gehalt da?', 'Frage nach dem Gehalt am Ankunftstag'],
   ['kontostand', 'Girokonto in „Was du gerade hast“', 'Zeile mit dem verfügbaren Geld bzw. „Stand eintragen“'],
-  ['wochenende', 'Noch nicht abgebucht', 'Kartenzahlungen vom Wochenende, die erst Montag oder Dienstag abgebucht werden']
+  ['wochenende', 'Noch nicht abgebucht', 'Kartenzahlungen vom Wochenende, die erst Montag oder Dienstag abgebucht werden'],
+  ['puffer', 'Puffer fast leer', 'wenn im Puffer-Budget weniger als 10 € übrig sind'],
+  ['kuendigung', 'Kündigen bis', 'Versicherungen mit Kündigungsfrist: 6 Wochen vorher hervorheben']
 ];
 const hinweisAn = (id) => !((z.daten && z.daten.einstellungen.hinweiseAus) || []).includes(id);
 const std = (x) => String(Math.round((Number(x) || 0) * 100) / 100).replace('.', ',');
@@ -1799,7 +2129,7 @@ function vfKopf() {
       <div class="label">Monat</div><div class="chips">${monate.slice(0, 12).map((m) => chip('monat', m, monatJahr(m, true), f.monat === m)).join('')}</div>
       ${top.length ? `<div class="label">Ort / Wofür</div><div class="chips">${top.map((o) => chip('ort', o, o, f.ort === o)).join('')}</div>` : ''}</div>`;
   }
-  return `<div class="vf-kopf"><input id="vf-text" class="eingabe" type="search" enterkeyhint="search" autocomplete="off" placeholder="Suchen: Ort, Kategorie, Betrag – mehrere mit Komma" aria-label="Verlauf durchsuchen" value="${esc(f.text)}"><button class="knopf ${anzahl ? 'akzent' : ''}" data-a="vf-auf" aria-expanded="${!!f.auf}">Filter${anzahl ? ' · ' + anzahl : ''}</button></div>${filter}`;
+  return `<div class="vf-kopf"><input id="vf-text" class="eingabe" type="search" enterkeyhint="search" autocomplete="off" placeholder="Suchen: Ort, Notiz, #tag, Betrag – mehrere mit Komma" aria-label="Verlauf durchsuchen" value="${esc(f.text)}"><button class="knopf ${anzahl ? 'akzent' : ''}" data-a="vf-auf" aria-expanded="${!!f.auf}">Filter${anzahl ? ' · ' + anzahl : ''}</button></div>${filter}`;
 }
 
 // ---------- v27: Fixkosten „gilt ab“ ----------
@@ -2272,6 +2602,7 @@ const EBENEN = {
     <button class="knopf leise" data-a="import">Sicherung importieren</button>`, 'Willkommen'),
 
   bereich: (eb) => bereichHtml(eb),
+  geld: () => seite('Einnahmen und Ausgaben', geldSeite()),
   eintragen: (eb) => {
     const e = eb.entwurf;
     if (e.art === 'uebertrag') return uebertragHtml(eb);
@@ -2285,6 +2616,7 @@ const EBENEN = {
     return sheet(`${eintragenWahl(e.art)}
       ${e.unbekannt ? offenKasten(e, aus) : `<div class="betrag-gross ${aus ? 'minus' : 'plus'}"><span>${aus ? '−' : '+'}</span><input id="et-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" value="${esc(e.betragText)}" placeholder="0" aria-label="Betrag in Euro"><span>€</span></div>${OFFEN_LINK}`}
       ${aus ? `<div class="label">Kategorie</div><div class="chips">${kats || '<span class="klein">Noch keine Budgets angelegt.</span>'}</div>${orte}${e.unbekannt ? '' : teilenHtml(e) + aufteilenHtml(e, e.kategorieId, e.betragText) + tagsHtml(e)}` : namen}
+      <div class="feld"><label for="et-notiz">Notiz (optional)</label><input id="et-notiz" class="eingabe" data-feld="notiz" value="${esc(e.notiz || '')}" placeholder="${aus ? 'z. B. Geschenk für Lisa' : 'z. B. Bahnticket Fortbildung'}"></div>
       <div class="feld"><label for="et-datum">Datum</label><input id="et-datum" class="eingabe" type="date" data-feld="datum" value="${esc(e.datum)}"></div>
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="et-speichern">${aus ? 'Ausgabe buchen' : 'Einnahme eintragen'}</button></div>`, 'Eintragen');
@@ -2372,6 +2704,7 @@ const EBENEN = {
     const zeilen = liste.map((x) => `<button class="posten" data-a="buchung" data-id="${esc(x.id)}" aria-label="Buchung ${esc(x.ort || '')} ändern"><span class="t"><span class="n">${esc(x.ort || 'ohne Ort')}</span><small>${esc(kurzDatum(x.zeit.slice(0, 10)))}${x.gesamt ? ' · geteilt' : ''}${x.tags && x.tags.length ? ' · ' + esc(tagsText(x)) : ''}</small></span><span class="b">${betragHtml(x, rausZ(x.betrag))}</span>${PFEIL}</button>`).join('');
     return sheet(`<h2>${esc(mitEmoji(k) + k.name)} im ${esc(monatsName(s))}</h2>
       <div class="bb-summe"><span>Ausgegeben <b>${R.euroRund(aus)}</b>${b ? ` von ${R.euroRund(b)}` : ''}</span><span>${stand}</span></div>
+      ${weiterHtml(k, s)}
       <button class="knopf haupt" data-a="bb-eintragen" data-kat="${esc(k.id)}">＋ Ausgabe eintragen</button>
       <div class="liste bb-liste">${zeilen || '<div class="leer-zeile" style="border:0">In diesem Monat noch nichts gebucht.</div>'}</div>
       ${liste.length ? `<button class="knopf leise" data-a="bb-verlauf" data-kat="${esc(k.id)}" data-monat="${esc(s)}">Im Verlauf ansehen (mit Suche)</button>` : ''}`, k.name);
@@ -2406,6 +2739,7 @@ const EBENEN = {
         <div class="feld"><label for="fk-ende">Endet am (z. B. gekündigt zum)</label><input id="fk-ende" class="eingabe" type="date" data-feld="endetAm" value="${esc(f.endetAm || '')}"></div>
         <div class="feld"><label for="fk-frist">Kündigungsfrist</label><select id="fk-frist" class="eingabe" data-feld="kuendigungsfrist">${[['', 'keine / weiß nicht'], ['2w', '2 Wochen'], ['1m', '1 Monat'], ['3m', '3 Monate']].map(([w, t]) => `<option value="${w}" ${(f.kuendigungsfrist || '') === w ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       </section>` : '';
+    const leistungen = istVersicherung(f) ? `<section class="karte"><div class="feld"><label for="fk-leistungen">Leistungen (eine pro Zeile)</label><textarea id="fk-leistungen" class="eingabe" rows="4" data-feld="leistungenText" placeholder="z. B. Schlüsselverlust bis 20.000 €&#10;– Glasbruch nicht dabei">${esc(f.leistungenText || '')}</textarea></div><p class="hinweistext">Was der Vertrag zahlt. Eine Zeile mit „–“ am Anfang heißt: nicht dabei.</p></section>` : '';
     return seite(eb.id ? (f.abo ? 'Abo bearbeiten' : 'Fixkosten bearbeiten') : (f.abo ? 'Neues Abo' : 'Neue Fixkosten'), `
       <section class="karte">
         <div class="feld"><label for="fk-name">Name</label><input id="fk-name" class="eingabe" data-feld="name" value="${esc(f.name)}" placeholder="${f.abo ? 'z. B. Netflix' : 'z. B. Kfz-Versicherung'}" autocomplete="off"></div>
@@ -2427,6 +2761,7 @@ const EBENEN = {
       <section class="zusammenfassung" aria-live="polite" data-zusammenfassung>${esc(zus)}</section>
       <button class="mehr-knopf" data-a="mehr" aria-expanded="${!!eb.mehr}">${eb.mehr ? ICON.hoch + ' Weniger' : ICON.runter + ' Mehr: Abo, Anteil, Ende, Kündigung'}</button>
       ${mehr}
+      ${leistungen}
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="abstand"></div>
       <div class="knopfreihe">${eb.id ? '<button class="knopf leise" data-a="fk-loeschen">Löschen</button>' : '<button class="knopf leise" data-a="schliessen">Abbrechen</button>'}<button class="knopf haupt breit" data-a="fk-speichern">Speichern</button></div>`);
@@ -2703,6 +3038,7 @@ const EBENEN = {
       ${eb.unbekannt ? offenKasten(eb, true) : `<div class="feld"><label for="bh-betrag">${eb.geteilt ? 'Gesamtbetrag (was du bezahlt hast)' : 'Betrag'}</label><input id="bh-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" data-teilen="1" value="${esc(eb.betragText)}"></div>${OFFEN_LINK}`}
       <div class="label">Kategorie</div><div class="chips" id="bh-kats">${kats}</div>
       ${chips ? `<div class="label">${esc(kat.frage || 'Wo?')}</div><div class="chips">${chips}${wahlKnopf('bh-ort', '', 'ohne', !eb.ort, 'class="chip"')}</div>` : ''}
+      <div class="feld"><label for="bh-notiz">Notiz (optional)</label><input id="bh-notiz" class="eingabe" data-feld="notiz" value="${esc(eb.notiz || '')}" placeholder="z. B. Geschenk für Lisa"></div>
       <div class="feld"><label for="bh-datum">Datum</label><input id="bh-datum" class="eingabe" type="date" data-feld="datum" max="${heute()}" value="${esc(eb.datum || b.zeit.slice(0, 10))}"></div>
       ${eb.unbekannt ? '' : teilenHtml(eb) + aufteilenHtml(eb, eb.kategorieId || b.kategorieId, eb.betragText) + tagsHtml(eb)}
       ${b.gesamt ? `<button class="schalter" role="switch" aria-checked="${!!eb.zurueckErhalten}" data-a="bh-zurueck"><span class="t">Rückzahlung bekommen<br><span class="klein">${esc((eb.teiltMit || '').trim() || b.teiltMit || 'Die andere Person')} hat dir ${R.euro((teilRechnung(eb) && teilRechnung(eb).rest) || Math.round((b.gesamt - b.betrag) * 100) / 100)} zurückgezahlt</span></span><span class="spur"></span></button>` : ''}
@@ -2788,7 +3124,7 @@ function zeigeToast(text, rueckgaengig, art = 'ok') {
 
 // ---------- Aktionen ----------
 const oben = () => z.ebenen[z.ebenen.length - 1];
-function schliessen() { z.ebenen.pop(); renderEbenen(); }
+function schliessen() { const eb = z.ebenen.pop(); renderEbenen(); if (eb && eb.art === 'neu') pruefeMonatsende(); }
 function oeffne(eb) { z.ebenen.push(eb); renderEbenen(); }
 function kopie(x) { return JSON.parse(JSON.stringify(x)); }
 
@@ -3063,9 +3399,22 @@ const AKTION = {
   'gf-auf': (el) => { z.gfAuf = z.gfAuf === el.dataset.wert ? null : el.dataset.wert; haptik('tick'); render(); },
   'gf-mitte': () => oeffne({ art: 'gf-rechnung', monat: z.monat }),
   'gf-teil': (el) => oeffne({ art: 'gf-teil', kat: el.dataset.wert, monat: z.monat }),
-  startansicht: (el) => aendern((d) => { d.einstellungen.startAnsicht = el.dataset.wert === 'kacheln' ? 'kacheln' : 'fluss'; }, { text: el.dataset.wert === 'kacheln' ? 'Startseite: Kacheln' : 'Startseite: Geldfluss', haptik: false }),
+  startansicht: (el) => aendern((d) => { d.einstellungen.startAnsicht = el.dataset.wert === 'kacheln' ? 'kacheln' : 'fluss'; }, { text: el.dataset.wert === 'kacheln' ? 'Startseite: alte Kacheln' : 'Startseite: neu', haptik: false }),
   'zu-monat': (el) => { z.monat = el.dataset.wert; z.ansicht = 'monat'; window.scrollTo(0, 0); render(); },
   bereich: (el) => oeffne({ art: 'bereich', typ: el.dataset.wert }),
+  geld: (el) => { z.geldTab = el.dataset.wert || 'aus'; z.geldUnter = 'ausgegeben'; oeffne({ art: 'geld' }); },
+  'geld-tab': (el) => { z.geldTab = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'geld-unter': (el) => { z.geldUnter = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'geld-filter': (el) => { z.geldFilter = z.geldFilter === el.dataset.wert ? 'alle' : el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'ww-betrag': (el) => { const b = Number(el.dataset.wert); const ww = z.wasWenn || { modus: 'einmal' }; z.wasWenn = Object.assign({}, ww, { betrag: ww.betrag === b ? 0 : b }); haptik('tick'); render(); },
+  'ww-modus': (el) => { z.wasWenn = Object.assign({ betrag: 0 }, z.wasWenn, { modus: el.dataset.wert }); haptik('tick'); render(); },
+  'gesamt-auf': () => { z.gesamtAuf = !z.gesamtAuf; render(); },
+  'fk-sort': (el) => { z.fkSort = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'wunsch-spaeter': async (el) => {
+    const id = el.dataset.id; const w0 = (z.daten.wuensche || []).find((x) => x.id === id); if (!w0) return;
+    const vorher = w0.monat || ''; const neu = R.ymPlus(vorher && vorher > heuteYm() ? vorher : heuteYm(), 1);
+    await aendern((d) => { const w = d.wuensche.find((x) => x.id === id); if (w) w.monat = neu; }, { text: `${w0.name}: jetzt ${monatsName(neu)}`, haptik: false, rueckgaengig: (d) => { const w = d.wuensche.find((x) => x.id === id); if (w) w.monat = vorher || null; } });
+  },
   'abo-neu': () => { AKTION['fixkosten-neu']({ dataset: { kat: R.kategorie(z.daten, 'abos') ? 'abos' : '' } }); const e = oben().entwurf; e.abo = true; oben().mehr = true; renderEbenen(); },
   'kachel-auf': async (el) => { const l = kachelListe().map((k) => Object.assign({}, k)); const k = l.find((x) => x.id === el.dataset.wert); if (k) k.offen = !k.offen; await aendern((d) => { d.einstellungen.kacheln = l; }, false); },
   'kachel-katalog': () => oeffne({ art: 'katalog' }),
@@ -3079,6 +3428,12 @@ const AKTION = {
     z.monat = heuteYm(); render();
   },
   'budget-blick': (el) => oeffne({ art: 'budget-blick', kat: el.dataset.kat, monat: el.dataset.monat || heuteYm() }),
+  'bb-weiter': async (el) => {
+    const id = el.dataset.kat, wert = el.dataset.wert || null; const k0 = R.kategorie(z.daten, id); const vorher = k0 ? k0.weiterMit : undefined;
+    haptik('tick');
+    await aendern((d) => { const k = d.kategorien.find((x) => x.id === id); if (!k) return; if (wert) k.weiterMit = wert; else delete k.weiterMit; },
+      { text: wert === 'kein' ? 'Wenn leer: rot, kein anderes Budget' : wert ? `Wenn leer: weiter mit ${(R.kategorie(z.daten, wert) || {}).name || ''}` : 'Wenn leer: automatisch', haptik: false, rueckgaengig: (d) => { const k = d.kategorien.find((x) => x.id === id); if (!k) return; if (vorher) k.weiterMit = vorher; else delete k.weiterMit; } });
+  },
   'bb-eintragen': (el) => { z.ebenen.pop(); AKTION.eintragen(el); },
   'bb-verlauf': (el) => { z.vf = { text: '', kategorieId: el.dataset.kat, monat: el.dataset.monat, ort: '', auf: false }; z.ebenen = []; renderEbenen(); z.ansicht = 'verlauf'; z.bearbeiten = false; render(); window.scrollTo(0, 0); },
   eintragen: (el) => {
@@ -3219,6 +3574,7 @@ const AKTION = {
       if (au) {
         const id2 = D.neueId('b'); const merk = aufteilenVorher();
         const teile = [{ id, zeit, kategorieId: e.kategorieId, betrag: au.rest, ort: e.ort || null, quelle: 'app' }, { id: id2, zeit, kategorieId: e.teilKat, betrag: au.teil, ort: e.ort || null, quelle: 'app' }];
+        const nz = (e.notiz || '').trim(); if (nz) teile.forEach((t) => { t.notiz = nz; });
         const tg = e.tagsBeruehrt ? (e.tags || []) : []; if (tg.length) teile[1].tags = tg.slice();
         z.leuchten = { kat: e.kategorieId, bis: Date.now() + 1500 };
         await aendern((d) => { d.buchungen.push(...teile); d.einstellungen.letzteKategorie = e.kategorieId; aufteilenMerken(d, e.kategorieId, e.teilKat, au.teil); },
@@ -3226,6 +3582,7 @@ const AKTION = {
         return;
       }
       const neu = { id, zeit, kategorieId: e.kategorieId, betrag: tr ? tr.mein : betrag, ort: e.ort || null, quelle: 'app' };
+      if ((e.notiz || '').trim()) neu.notiz = e.notiz.trim();
       if (tr) Object.assign(neu, { gesamt: tr.gesamt, teiltMit: (e.teiltMit || '').trim() || null, zurueckErhalten: false });
       if (o) neu.offen = o.offen;
       const tg = tagsBeimSpeichern(e, e.ort); if (tg.length) neu.tags = tg;
@@ -3240,7 +3597,7 @@ const AKTION = {
           { text: `${name}: Betrag offen (${R.offenText(o.offen)}) · ${o.offen.zaehlt ? 'zählt mit' : 'zählt nicht'}`, rueckgaengig: (d) => { d.einnahmen = d.einnahmen.filter((x) => x.id !== id); } });
         return;
       }
-      await aendern((d) => einnahmeNameMerken(d, name) && d.einnahmen.push({ id, name, wieOft: 'einmalig', monat: R.periode(e.datum), betrag, sicher: true, status: 'fest', kommtAn: 'sofort', selbststaendig: /Selbstständig/.test(name), istWerte: [{ datum: e.datum, betrag }] }), { text: `${name}: + ${R.euro(betrag)} eingetragen`, rueckgaengig: (d) => { d.einnahmen = d.einnahmen.filter((x) => x.id !== id); } });
+      await aendern((d) => einnahmeNameMerken(d, name) && d.einnahmen.push(Object.assign({ id, name, wieOft: 'einmalig', monat: R.periode(e.datum), betrag, sicher: true, status: 'fest', kommtAn: 'sofort', selbststaendig: /Selbstständig/.test(name), istWerte: [{ datum: e.datum, betrag }] }, (e.notiz || '').trim() ? { notiz: e.notiz.trim() } : {})), { text: `${name}: + ${R.euro(betrag)} eingetragen`, rueckgaengig: (d) => { d.einnahmen = d.einnahmen.filter((x) => x.id !== id); } });
     }
   },
   'kachel-dazu': async (el) => { const id = el.dataset.wert; z.ebenen.pop(); await aendern((d) => { d.einstellungen.kacheln = kachelListe().concat([{ id, breit: !!(KACHEL_KATALOG[id] && KACHEL_KATALOG[id].breit) }]); }, { text: 'Kachel hinzugefügt' }); },
@@ -3365,6 +3722,7 @@ const AKTION = {
     delete entwurf.offen;
     if (!entwurf.monat) entwurf.monat = R.ymTeile(heuteYm()).monat;
     entwurf.pauseVon = (f.pause && f.pause.von) || ''; entwurf.pauseBis = (f.pause && f.pause.bis) || ''; delete entwurf.pause;
+    entwurf.leistungenText = leistungenZuText(f.leistungen); delete entwurf.leistungen;
     oeffne({ art: 'fixkosten', id: f.id, entwurf, altBetrag: Number(f.betrag) || 0, altAnteil: anteilF, warOffen: !!f.offen, mehr: !!(f.abo || f.pause || (f.meinAnteil != null && f.meinAnteil !== 100) || f.endetAm || f.kuendigungsfrist || f.konto || f.teiltMit) });
   },
   'fixkosten-neu': (el) => oeffne({ art: 'fixkosten', id: null, entwurf: { name: '', betragText: '', wieOft: 'monatlich', tag: 1, monat: R.ymTeile(heuteYm()).monat, kategorieId: el.dataset.kat || (fixKats()[0] || {}).id, abo: false, meinAnteil: 100, meinText: '', endetAm: null, kuendigungsfrist: null } }),
@@ -3423,6 +3781,7 @@ const AKTION = {
     const fertig = { id: eb.id || D.neueId('fk'), name: f.name.trim(), betrag, wieOft: f.wieOft, tag: f.tag, monat: f.wieOft === 'monatlich' ? null : f.monat, kategorieId: f.kategorieId, abo: !!f.abo, meinAnteil: anteil, endetAm: f.endetAm || null, kuendigungsfrist: f.kuendigungsfrist || null,
       teiltMit: anteil < 100 ? (f.teiltMit || '').trim() || null : null, erstattungTag: anteil < 100 && etag ? Math.round(etag) : null, konto: (f.konto || '').trim() || null,
       zweck: f.abo && f.zweck ? f.zweck : null, pause: pv && pb ? { von: pv, bis: pb } : null };
+    const lst = leistungenAusText(f.leistungenText); if (lst.length) fertig.leistungen = lst;
     z.ebenen.pop();
     // v27: „gilt ab“ – alte Monate behalten den alten Betrag, außer bei „schon immer“
     const geaendert = !!eb.id && !o && !eb.warOffen && (Math.abs(betrag - eb.altBetrag) > 0.004 || Math.abs(anteil - eb.altAnteil) > 0.004);
@@ -3437,6 +3796,7 @@ const AKTION = {
         if (neu.frueher && !neu.frueher.length) delete neu.frueher;
       }
       if (o) neu.offen = o.offen; else delete neu.offen;
+      if (!fertig.leistungen) delete neu.leistungen;
       if (i >= 0) d.fixkosten[i] = neu; else d.fixkosten.push(neu);
     }, { text: o ? `${fertig.name}: Betrag offen (${R.offenText(o.offen)}) · ${o.offen.zaehlt ? 'zählt mit' : 'zählt nicht'}` : `${fertig.name} gespeichert${ab ? ` · neuer Betrag ab ${monatsName(ab)}` : geaendert ? ' · gilt für alle Monate' : ''}` });
   },
@@ -3853,7 +4213,7 @@ const AKTION = {
   },
 
   // Buchungen
-  buchung: (el) => { const b = z.daten.buchungen.find((x) => x.id === el.dataset.id); if (b) oeffne(Object.assign({ art: 'buchung', id: b.id, betragText: b.offen ? '' : R.euro(b.gesamt || b.betrag, false), ort: b.ort || '', kategorieId: b.kategorieId, datum: b.zeit.slice(0, 10), zurueckErhalten: !!b.zurueckErhalten, tags: (b.tags || []).slice(), tagsBeruehrt: true }, teilEntwurf(b), offenEntwurf(b))); },
+  buchung: (el) => { const b = z.daten.buchungen.find((x) => x.id === el.dataset.id); if (b) oeffne(Object.assign({ art: 'buchung', id: b.id, betragText: b.offen ? '' : R.euro(b.gesamt || b.betrag, false), ort: b.ort || '', notiz: b.notiz || '', kategorieId: b.kategorieId, datum: b.zeit.slice(0, 10), zurueckErhalten: !!b.zurueckErhalten, tags: (b.tags || []).slice(), tagsBeruehrt: true }, teilEntwurf(b), offenEntwurf(b))); },
   'bh-kat': (el) => { const eb = oben(); eb.kategorieId = el.dataset.wert; const k = R.kategorie(z.daten, eb.kategorieId); if (eb.ort && !((k && k.chips) || []).includes(eb.ort) && ((R.kategorie(z.daten, (z.daten.buchungen.find((x) => x.id === eb.id) || {}).kategorieId) || {}).chips || []).includes(eb.ort)) eb.ort = ''; haptik('tick'); renderEbenen(); },
   'bh-zurueck': () => { oben().zurueckErhalten = !oben().zurueckErhalten; renderEbenen(); },
   'tl-an': (el) => { const t = oben().entwurf || oben(); const vorher = !!t.geteilt; t.geteilt = el.dataset.wert === '1'; if (!t.anteil) t.anteil = '1/2'; if (t.geteilt && !vorher) t.teilAuf = Date.now(); renderEbenen(); if (t.geteilt && !vorher) { const box = document.querySelector('.teil-box'); if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } },
@@ -3927,6 +4287,7 @@ const AKTION = {
       await aendern((d) => {
         const b = d.buchungen.find((x) => x.id === eb.id); if (!b) return;
         b.ort = eb.ort || null; b.kategorieId = neuKat;
+        if ((eb.notiz || '').trim()) b.notiz = eb.notiz.trim(); else delete b.notiz;
         if (eb.datum !== b.zeit.slice(0, 10)) b.zeit = eb.datum + (b.zeit.slice(10) || 'T12:00:00');
         b.betrag = au.rest; delete b.gesamt; delete b.teiltMit; delete b.zurueckErhalten; delete b.offen;
         const zw = { id: id2, zeit: b.zeit, kategorieId: eb.teilKat, betrag: au.teil, ort: b.ort, quelle: b.quelle || 'app' };
@@ -3942,6 +4303,7 @@ const AKTION = {
       const b = d.buchungen.find((x) => x.id === eb.id); if (!b) return;
       b.ort = eb.ort || null;
       b.kategorieId = neuKat;
+      if ((eb.notiz || '').trim()) b.notiz = eb.notiz.trim(); else delete b.notiz;
       if (eb.datum !== b.zeit.slice(0, 10)) b.zeit = eb.datum + (b.zeit.slice(10) || 'T12:00:00');
       if (tr) Object.assign(b, { betrag: tr.mein, gesamt: tr.gesamt, teiltMit: (eb.teiltMit || '').trim() || null, zurueckErhalten: !!eb.zurueckErhalten });
       else { b.betrag = betrag; delete b.gesamt; delete b.teiltMit; delete b.zurueckErhalten; }
@@ -4198,6 +4560,7 @@ function bindeEreignisse() {
   });
   document.addEventListener('input', (ev) => {
     if (ev.target.id === 'vf-text') { z.vf.text = ev.target.value; const l = document.getElementById('vf-liste'); if (l) l.innerHTML = verlaufListe(); return; }
+    if (ev.target.id === 'geld-suche') { z.geldSuche = ev.target.value; const l = document.getElementById('geld-liste'); if (l) l.innerHTML = ausgabenListe(z.monat); return; }
     const el = ev.target.closest('[data-feld]');
     const eb = oben();
     if (!el || !eb) return;

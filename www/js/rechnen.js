@@ -432,6 +432,41 @@ export function kategorie(daten, id) { return (daten.kategorien || []).find((k) 
 
 // opt.vorbei: Der Monat ist vorbei → Budgets zählen nur mit dem, was wirklich ausgegeben wurde.
 // „Frei“ ist dann das, was tatsächlich übrig blieb.
+// ---------- v48: Budget-Übergang (Wunsch Jan) ----------
+// Ist ein Budget leer, geht es beim nächsten weiter. Ziel je Kategorie: k.weiterMit = Kategorie-Id oder 'kein' (dann rot).
+// Ohne Einstellung: ein Budget namens „Puffer“ auf demselben Konto, sonst wie bisher (v42: kein festes Ziel).
+// Nur Budgets auf demselben Konto (Konsumkonto bzw. Girokonto) helfen sich aus.
+const istPuffer = (k) => /puffer/i.test(k.name || '');
+export function weiterZiel(daten, k) {
+  if (k.weiterMit === 'kein') return null;
+  const kk = konsumKonto(daten);
+  const gleich = (x) => x.art === 'budget' && x.id !== k.id && istKonsum(daten, x, kk) === istKonsum(daten, k, kk);
+  if (k.weiterMit) { const z = (daten.kategorien || []).find((x) => x.id === k.weiterMit); return z && gleich(z) ? z : null; }
+  return (daten.kategorien || []).find((x) => gleich(x) && istPuffer(x) && Number(x.budget) > 0) || null;
+}
+export function budgetUebergang(daten, s) {
+  const kats = (daten.kategorien || []).filter((k) => k.art === 'budget');
+  const info = new Map();
+  for (const k of kats) {
+    const aus = ausgegebenIm(daten, s, k.id), b = Number(k.budget) || 0, eigen = Math.min(aus, b);
+    info.set(k.id, { kategorie: k, aus, b, eigen, cap: b - eigen, ueber: Math.max(0, aus - b), fremd: 0, fremdVon: [], geliehen: [], drueber: 0 });
+  }
+  for (const k of kats) {
+    const x = info.get(k.id);
+    let rest = x.ueber, z = weiterZiel(daten, k), n = 0;
+    const gesehen = new Set([k.id]);
+    while (rest > 0.004 && z && info.has(z.id) && !gesehen.has(z.id) && n < 6) {
+      gesehen.add(z.id);
+      const t = info.get(z.id), nimm = Math.min(rest, t.cap);
+      if (nimm > 0.004) { t.cap -= nimm; t.fremd += nimm; t.fremdVon.push({ kategorie: k, betrag: nimm }); x.geliehen.push({ kategorie: z, betrag: nimm }); rest -= nimm; }
+      z = weiterZiel(daten, z); n++;
+    }
+    x.drueber = Math.round(rest * 100) / 100;
+  }
+  for (const x of info.values()) { x.cap = Math.round(x.cap * 100) / 100; x.fremd = Math.round(x.fremd * 100) / 100; }
+  return info;
+}
+
 export function monatsRechnung(daten, s, opt = {}) {
   const alle = (daten.einnahmen || []).filter((e) => einnahmeAktivIm(e, s)).map((e) => Object.assign({ einnahme: e }, einnahmeIm(e, s)));
   const einnahmen = alle.filter((e) => e.zaehlt);
@@ -452,10 +487,13 @@ export function monatsRechnung(daten, s, opt = {}) {
   }
   const kk = konsumKonto(daten);
   const budgetKats = (daten.kategorien || []).filter((k) => k.art === 'budget');
+  const ue = budgetUebergang(daten, s);
   const budgetPosten = (k) => {
     const ausgegeben = ausgegebenIm(daten, s, k.id);
     const budget = Number(k.budget) || 0;
-    return { kategorie: k, faellig: true, zaehlt: true, betrag: opt.vorbei ? ausgegeben : Math.max(budget, ausgegeben), budget, ausgegeben };
+    // v48: was ein anderes Budget übernimmt, zählt dort (im Budget enthalten) und nicht doppelt
+    const geliehen = (ue.get(k.id) || { geliehen: [] }).geliehen.reduce((a, g) => a + g.betrag, 0);
+    return { kategorie: k, faellig: true, zaehlt: true, betrag: opt.vorbei ? ausgegeben : Math.max(budget, ausgegeben) - geliehen, budget, ausgegeben, geliehen };
   };
   const normal = budgetKats.filter((k) => !istKonsum(daten, k, kk));
   if (normal.length) {
@@ -831,7 +869,7 @@ export function verlaufFiltern(eintraege, daten, filter = {}) {
     if (filter.ort && (b.ort || '') !== filter.ort) return false;
     if (!t) return true;
     const k = kategorie(daten, b.kategorieId);
-    const heu = [(b.ort || ''), k ? k.name : '', b.teiltMit || '', String(b.betrag).replace('.', ','), String(b.betrag), (b.tags || []).map((x) => '#' + x).join(' ')].join(' ').toLowerCase();
+    const heu = [(b.ort || ''), b.notiz || '', k ? k.name : '', b.teiltMit || '', String(b.betrag).replace('.', ','), String(b.betrag), (b.tags || []).map((x) => '#' + x).join(' ')].join(' ').toLowerCase();
     // v39: mehrere Suchwörter mit Komma = eines davon passt („mcdonald, pizza, burger“)
     return t.split(',').map((x) => x.trim()).filter(Boolean).some((w) => heu.includes(w) || heu.includes(w.replace(',', '.')));
   });
