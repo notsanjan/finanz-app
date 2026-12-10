@@ -95,9 +95,34 @@ object Erkennung {
     fun entfernen(ctx: Context, ids: Set<String>) {
         synchronized(this) {
             val alt = vorschlaege(ctx); val neu = JSONArray()
-            for (i in 0 until alt.length()) { val o = alt.getJSONObject(i); if (!ids.contains(o.optString("id"))) neu.put(o) }
-            p(ctx).edit().putString("liste", neu.toString()).commit()
+            val erledigt = erledigtListe(ctx)
+            for (i in 0 until alt.length()) {
+                val o = alt.getJSONObject(i)
+                if (!ids.contains(o.optString("id"))) neu.put(o)
+                // v51: gebuchte oder ignorierte Zahlung merken, damit dieselbe Benachrichtigung sie nicht noch einmal vorschlägt
+                else erledigt.put(JSONObject().put("app", o.optString("app")).put("betrag", o.optDouble("betrag")).put("ms", o.optLong("ms")).put("am", System.currentTimeMillis()))
+            }
+            p(ctx).edit().putString("liste", neu.toString()).putString("erledigt", aufraeumen(erledigt).toString()).commit()
         }
+    }
+
+    // v51: Banking-Apps schicken dieselbe Benachrichtigung manchmal später noch einmal (gleiche Zeit, gleicher Betrag).
+    // Ohne diese Liste kam die schon gebuchte Zahlung erneut als Vorschlag und wurde doppelt gebucht.
+    private const val MERKEN_MS = 45L * 24 * 60 * 60 * 1000
+    private fun erledigtListe(ctx: Context): JSONArray = try { JSONArray(p(ctx).getString("erledigt", "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
+    private fun aufraeumen(a: JSONArray): JSONArray {
+        val jetzt = System.currentTimeMillis(); val neu = JSONArray()
+        val start = maxOf(0, a.length() - 400)
+        for (i in start until a.length()) { val o = a.optJSONObject(i) ?: continue; if (jetzt - o.optLong("am") < MERKEN_MS) neu.put(o) }
+        return neu
+    }
+    private fun schonErledigt(ctx: Context, paket: String, betrag: Double, zeit: Long): Boolean {
+        val a = erledigtListe(ctx)
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            if (o.optString("app") == paket && kotlin.math.abs(o.optDouble("betrag") - betrag) < 0.005 && kotlin.math.abs(o.optLong("ms") - zeit) < 180000) return true
+        }
+        return false
     }
 
     // ---------- Text erkennen ----------
@@ -145,6 +170,7 @@ object Erkennung {
         if (!appAn(ctx, paket)) return
         if (EINGANG.containsMatchIn(ganz)) return
         synchronized(this) {
+            if (schonErledigt(ctx, paket, betrag, zeit)) return
             val liste = vorschlaege(ctx)
             // doppelte Benachrichtigung (gleiche App, gleicher Betrag, < 3 Minuten) überspringen
             for (i in 0 until liste.length()) {

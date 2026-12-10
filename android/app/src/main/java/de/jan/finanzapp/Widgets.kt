@@ -53,9 +53,24 @@ object WidgetZustand {
         else e.putString("letzte_$id", buchung).putLong("letzteZeit_$id", System.currentTimeMillis())
         e.commit()
     }
+    /** v51: Plus-Beträge dieses Widgets (z. B. 5, 10, 20). Leer = aus der Kategorie bzw. 5 und 10. */
+    fun eigeneSchritte(ctx: Context, id: Int): List<Int>? =
+        p(ctx).getString("schr_$id", null)?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.filter { it > 0 }?.takeIf { it.isNotEmpty() }
+    fun setzeSchritte(ctx: Context, id: Int, liste: List<Int>?) {
+        val e = p(ctx).edit()
+        if (liste == null || liste.isEmpty()) e.remove("schr_$id") else e.putString("schr_$id", liste.joinToString(","))
+        e.commit()
+    }
+    fun schritte(ctx: Context, id: Int, kat: JSONObject?): List<Int> {
+        eigeneSchritte(ctx, id)?.let { return it }
+        val aus = mutableListOf<Int>()
+        val arr = kat?.optJSONArray("schritte")
+        if (arr != null) for (i in 0 until arr.length()) arr.optInt(i).takeIf { it > 0 }?.let { aus.add(it) }
+        return aus.ifEmpty { listOf(5, 10) }
+    }
     fun loeschen(ctx: Context, ids: IntArray) {
         val e = p(ctx).edit()
-        for (id in ids) for (k in listOf("kat_", "vorl_", "phase_", "letzte_", "letzteZeit_")) e.remove(k + id)
+        for (id in ids) for (k in listOf("kat_", "vorl_", "phase_", "letzte_", "letzteZeit_", "schr_")) e.remove(k + id)
         e.commit()
     }
 }
@@ -89,7 +104,7 @@ object Widgets {
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
             .putExtra("was", was)
             .putExtra("wert", wert)
-            .setData(Uri.parse("finanz://widget/$widgetId/$nr"))
+            .setData(Uri.parse("finanz://widget/$widgetId/$was/" + Uri.encode(wert) + "/$nr"))
         return PendingIntent.getBroadcast(ctx, widgetId * 100 + nr, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -101,44 +116,64 @@ object Widgets {
     }
 
     // ---------- Budget-Widget ----------
+    /** v51: welche Ansicht bei welcher Größe (dp) und wie viele Plus-Knöpfe höchstens.
+     *  1 Reihe: 1 × 1 ohne Knöpfe, 1 × 2 bis 3 Knöpfe, 1 × 3 zwei, 1 × 4 drei; 2 Reihen: hoch/klein; ab 3 Reihen und 4 Spalten groß. */
+    private data class Wahl(val art: String, val knoepfe: Int)
+    private val BREITEN = floatArrayOf(40f, 100f, 200f, 280f)
+    private val HOEHEN = floatArrayOf(40f, 76f, 120f, 230f)
+    private fun wahl(w: Float, h: Float): Wahl = when {
+        h < 76f -> when { w < 100f -> Wahl("mini", 0); w < 200f -> Wahl("schmalQuer", 1); w < 280f -> Wahl("zeile", 2); else -> Wahl("zeile", 3) }
+        h < 120f -> when { w < 100f -> Wahl("mini", 0); w < 200f -> Wahl("schmal", 3); w < 280f -> Wahl("zeile", 2); else -> Wahl("zeile", 3) }
+        h < 230f -> when { w < 100f -> Wahl("hoch", 2); w < 200f -> Wahl("klein", 2); w < 280f -> Wahl("klein", 3); else -> Wahl("klein", 4) }
+        else -> when { w < 100f -> Wahl("hoch", 3); w < 200f -> Wahl("klein", 2); w < 280f -> Wahl("klein", 3); else -> Wahl("gross", 4) }
+    }
+    private fun ansichtFuer(ctx: Context, id: Int, wa: Wahl): RemoteViews = when (wa.art) {
+        "klein" -> budgetAnsicht(ctx, id, true, wa.knoepfe)
+        "gross" -> budgetAnsicht(ctx, id, false, wa.knoepfe)
+        else -> budgetKurzAnsicht(ctx, id, wa.art, wa.knoepfe)
+    }
+    // v51: 16 Ansichten pro Widget – die Daten nur einmal lesen
+    private var zwischenDaten: JSONObject? = null
+    private var zwischenAktiv = false
+    private fun datenLesen(ctx: Context): JSONObject? = if (zwischenAktiv) zwischenDaten else Speicher.lesen(ctx)
+    // dasselbe Balken-Bild für alle Größen wiederverwenden (sonst 16 Bilder pro Widget – zu groß für die Übertragung)
+    private val zwischenBalken = HashMap<String, Bitmap>()
+    private fun balkenEinmal(schluessel: String, neu: () -> Bitmap): Bitmap =
+        if (zwischenAktiv) zwischenBalken.getOrPut(schluessel, neu) else neu()
     fun budgetZeichnen(ctx: Context, m: AppWidgetManager, id: Int) {
+        zwischenDaten = Speicher.lesen(ctx); zwischenAktiv = true; zwischenBalken.clear()
+        try { budgetZeichnenIntern(ctx, m, id) } finally { zwischenAktiv = false; zwischenDaten = null; zwischenBalken.clear() }
+    }
+    private fun budgetZeichnenIntern(ctx: Context, m: AppWidgetManager, id: Int) {
         val ansicht: RemoteViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            RemoteViews(mapOf(
-                // v50 (Wunsch Jan): jede Größe kann buchen – 1 × 1 antippen = eintragen, 2 × 1 und 1 × 2 mit „+ 5“
-                SizeF(40f, 40f) to budgetKurzAnsicht(ctx, id, "mini"),
-                SizeF(100f, 40f) to budgetKurzAnsicht(ctx, id, "schmal"),
-                SizeF(40f, 120f) to budgetKurzAnsicht(ctx, id, "hoch"),
-                SizeF(200f, 40f) to budgetKurzAnsicht(ctx, id, "zeile"),
-                SizeF(100f, 100f) to budgetAnsicht(ctx, id, true),
-                SizeF(240f, 230f) to budgetAnsicht(ctx, id, false)
-            ))
+            // Raster 4 × 4 = 16 Größen (Höchstzahl). Jede größere Zelle „überdeckt“ die kleineren, damit Android immer die passende nimmt.
+            val karte = LinkedHashMap<SizeF, RemoteViews>()
+            for (h in HOEHEN) for (w in BREITEN) karte[SizeF(w, h)] = ansichtFuer(ctx, id, wahl(w, h))
+            RemoteViews(karte)
         } else {
             val o: Bundle = m.getAppWidgetOptions(id)
             val breite = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
             val hoehe = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 250)
-            when {
-                hoehe < 100 -> budgetKurzAnsicht(ctx, id, if (breite < 100) "mini" else if (breite < 200) "schmal" else "zeile")
-                breite < 100 -> budgetKurzAnsicht(ctx, id, if (hoehe < 120) "mini" else "hoch")
-                else -> budgetAnsicht(ctx, id, breite < 240 || hoehe < 230)
-            }
+            ansichtFuer(ctx, id, wahl(breite.toFloat(), hoehe.toFloat()))
         }
         m.updateAppWidget(id, ansicht)
     }
 
-    /** v47: eine Zeile (4 × 1) oder eine Kachel (1 × 1). */
-    private fun budgetKurzAnsicht(ctx: Context, id: Int, art: String): RemoteViews {
-        val mini = art == "mini"; val schmal = art == "schmal"; val hoch = art == "hoch"
-        val v = RemoteViews(ctx.packageName, when (art) { "mini" -> R.layout.widget_budget_mini; "hoch" -> R.layout.widget_budget_hoch; else -> R.layout.widget_budget_zeile })
-        val daten = Speicher.lesen(ctx)
+    /** v47/v51: eine Reihe (1 × 2 bis 1 × 4), hoch und schmal (2 × 1) oder eine Kachel (1 × 1). */
+    private fun budgetKurzAnsicht(ctx: Context, id: Int, art: String, knoepfe: Int): RemoteViews {
+        val mini = art == "mini"; val quer = art == "schmalQuer"; val schmal = art == "schmal" || quer; val hoch = art == "hoch"
+        val v = RemoteViews(ctx.packageName, when (art) { "mini" -> R.layout.widget_budget_mini; "hoch" -> R.layout.widget_budget_hoch; "schmal" -> R.layout.widget_budget_schmal; else -> R.layout.widget_budget_zeile })
+        val daten = datenLesen(ctx)
         val kat = if (daten != null) Logik.kategorie(daten, WidgetZustand.kategorie(ctx, id)) else null
         if (daten == null || kat == null) {
             if (!mini) v.setTextViewText(R.id.name, "Finanzen")
             v.setTextViewText(R.id.rest, if (daten == null) "App öffnen" else "wählen")
-            v.setImageViewBitmap(R.id.balken, balken(0.0, 0.0, 0.0))
+            v.setImageViewBitmap(R.id.balken, balkenEinmal("leer") { balken(0.0, 0.0, 0.0) })
             if (!mini) for (b in intArrayOf(R.id.schritte, R.id.aktion, R.id.gebucht)) v.setViewVisibility(b, View.GONE)
             v.setOnClickPendingIntent(R.id.wurzel, if (daten == null) appOeffnen(ctx, 1) else einrichten(ctx, id))
             return v
         }
+        val katId = kat.getString("id")
         val ym = Logik.aktuellePeriode(daten)
         val ausgegeben = Logik.ausgegebenIm(daten, ym, kat.getString("id"))
         val budget = kat.optDouble("budget", 0.0)
@@ -151,10 +186,10 @@ object Widgets {
         }
         val alleUe = Logik.uebergang(daten, ym, mapOf(kat.getString("id") to vorl.toDouble()))
         val ue = alleUe[kat.getString("id")]
-        val (restText, restFarbe) = restAnzeige(alleUe, kat.getString("id"), budget, ausgegeben + vorl, mini || schmal || hoch)
+        val (restText, restFarbe) = restAnzeige(alleUe, katId, budget, ausgegeben + vorl, mini || schmal || hoch)
         v.setTextViewText(R.id.rest, restText)
         v.setTextColor(R.id.rest, restFarbe)
-        v.setImageViewBitmap(R.id.balken, balkenUe(ue, budget, ausgegeben, vorl.toDouble()))
+        v.setImageViewBitmap(R.id.balken, balkenEinmal("v$vorl") { balkenUe(ue, budget, ausgegeben, vorl.toDouble()) })
         val eintragen = PendingIntent.getActivity(ctx, 700000 + id, Kurzbefehle.eintragenIntent(ctx, kat.getString("id")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         if (mini) {
             v.setContentDescription(R.id.wurzel, kat.optString("name") + ": " + restText + ". Antippen zum Eintragen.")
@@ -167,22 +202,23 @@ object Widgets {
         if (letzte == null && phase == "gebucht") phase = ""
         val hatVorl = vorl > 0
         val zeigeGebucht = phase == "gebucht" && letzte != null && !hatVorl
+        val fremd = fremdText(ue)
         v.setTextViewText(R.id.name, when {
             hatVorl -> kat.optString("name") + " · dazu " + Logik.euro(vorl.toDouble())
             zeigeGebucht && letzte != null -> rotBetrag("− " + Logik.euro(letzte.optDouble("betrag")) + " gebucht", "− " + Logik.euro(letzte.optDouble("betrag")))
+            fremd != null -> lilaTeil(kat.optString("name") + " · " + fremd, fremd)
             budget > 0 -> kat.optString("name") + " · Budget " + Logik.euro(budget)
             else -> kat.optString("name")
         })
+        v.setContentDescription(R.id.betragbereich, kat.optString("name") + ": " + restText + (if (fremd != null) ", $fremd" else "") + ". Antippen zum Eintragen.")
         v.setOnClickPendingIntent(R.id.kopf, appOeffnen(ctx, 2))
         v.setOnClickPendingIntent(R.id.betragbereich, eintragen)
-        val alle = mutableListOf<Int>()
-        val arr = kat.optJSONArray("schritte")
-        if (arr != null) for (i in 0 until arr.length()) alle.add(arr.optInt(i))
-        val schritte = alle.filter { it > 0 }.take(if (schmal) 1 else 2).ifEmpty { listOf(5, 10).take(if (schmal) 1 else 2) }
-        for ((i, kid) in intArrayOf(R.id.s1, R.id.s2).withIndex()) {
+        val schritte = WidgetZustand.schritte(ctx, id, kat).take(max(1, knoepfe))
+        val eng = schmal || (art == "zeile" && schritte.size >= 3)
+        for ((i, kid) in intArrayOf(R.id.s1, R.id.s2, R.id.s3, R.id.s4).withIndex()) {
             if (i < schritte.size) {
                 v.setViewVisibility(kid, View.VISIBLE)
-                v.setTextViewText(kid, "+ " + schritte[i])
+                v.setTextViewText(kid, (if (eng) "+" else "+ ") + schritte[i])
                 v.setContentDescription(kid, "${schritte[i]} Euro mehr")
                 v.setOnClickPendingIntent(kid, aktion(ctx, id, "schritt", schritte[i].toString(), 10 + i))
             } else v.setViewVisibility(kid, View.GONE)
@@ -190,18 +226,21 @@ object Widgets {
         v.setViewVisibility(R.id.schritte, if (hatVorl || zeigeGebucht) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.aktion, if (hatVorl) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.buchen, if (schmal || hoch) "✓ " + Logik.euro(vorl.toDouble()) else Logik.euro(vorl.toDouble()) + " buchen")
+        v.setContentDescription(R.id.buchen, Logik.euro(vorl.toDouble()) + " buchen")
         v.setOnClickPendingIntent(R.id.abbrechen, aktion(ctx, id, "abbrechen", "", 20))
         v.setOnClickPendingIntent(R.id.buchen, aktion(ctx, id, "buchen", "", 21))
         v.setViewVisibility(R.id.gebucht, if (zeigeGebucht) View.VISIBLE else View.GONE)
         v.setOnClickPendingIntent(R.id.rueck1, aktion(ctx, id, "rueckgaengig", "", 30))
         v.setOnClickPendingIntent(R.id.fertig, aktion(ctx, id, "ueberspringen", "", 49))
-        // v50: schmal (2 × 1): Name weg, bei „buchen“/„Rückgängig“ auch das Symbol, damit die Knöpfe passen
-        if (schmal) {
+        // v50: schmal quer (1 × 2, niedrig): Name weg, bei „buchen“/„Rückgängig“ auch das Symbol, damit die Knöpfe passen
+        if (quer) {
             v.setViewVisibility(R.id.name, View.GONE)
             v.setViewVisibility(R.id.kopf, if (hatVorl || zeigeGebucht) View.GONE else View.VISIBLE)
             v.setTextViewText(R.id.rueck1, "↶")
             v.setContentDescription(R.id.rueck1, "Rückgängig")
         }
+        // v51: schmal (1 × 2): oben Symbol + Rest, unten die Knöpfe; bei „buchen“ steht der neue Rest oben
+        if (art == "schmal") v.setTextViewText(R.id.rueck1, "↶ Zurück")
         if (hoch) {
             v.setTextViewText(R.id.name, kat.optString("name"))
             v.setTextViewText(R.id.rueck1, "↶ Zurück")
@@ -209,9 +248,9 @@ object Widgets {
         return v
     }
 
-    private fun budgetAnsicht(ctx: Context, id: Int, klein: Boolean): RemoteViews {
+    private fun budgetAnsicht(ctx: Context, id: Int, klein: Boolean, knoepfe: Int): RemoteViews {
         val v = RemoteViews(ctx.packageName, if (klein) R.layout.widget_budget_klein else R.layout.widget_budget)
-        val daten = Speicher.lesen(ctx)
+        val daten = datenLesen(ctx)
         val katId = WidgetZustand.kategorie(ctx, id)
         val kat = if (daten != null) Logik.kategorie(daten, katId) else null
         val alleBereiche = intArrayOf(R.id.hinweis, R.id.schritte, R.id.aktion, R.id.gebucht, R.id.zuletzt)
@@ -225,7 +264,7 @@ object Widgets {
             v.setViewVisibility(R.id.info, View.VISIBLE)
             v.setTextViewText(R.id.info, if (daten == null) "Bitte die App einmal öffnen." else "Antippen und Kategorie wählen.")
             for (b in alleBereiche) v.setViewVisibility(b, View.GONE)
-            v.setImageViewBitmap(R.id.balken, balken(0.0, 0.0, 0.0))
+            v.setImageViewBitmap(R.id.balken, balkenEinmal("leer") { balken(0.0, 0.0, 0.0) })
             v.setOnClickPendingIntent(R.id.wurzel, if (daten == null) appOeffnen(ctx, 1) else einrichten(ctx, id))
             return v
         }
@@ -250,16 +289,18 @@ object Widgets {
             v.setImageViewResource(R.id.symbol, symbol(kat.optString("symbol")))
         }
         v.setTextViewText(R.id.name, kat.optString("name"))
-        v.setTextViewText(R.id.budget, if (budget > 0) "Budget " + Logik.euro(budget) else "ohne Budget")
+        val budgetText = if (budget > 0) "Budget " + Logik.euro(budget) else "ohne Budget"
         v.setTextViewText(R.id.label, "AUSGEGEBEN IM " + Logik.MONATE_LANG[Logik.monatsNummer(ym) - 1].uppercase() + "  ✎")
         v.setTextViewText(R.id.betrag, if (ausgegeben + vorl > 0) "− " + Logik.euro(ausgegeben + vorl) else Logik.euro(0.0))
         v.setTextColor(R.id.betrag, if (ausgegeben + vorl > 0) ROT else 0xFFEEF2F0.toInt())
         val alleUe = Logik.uebergang(daten, ym, mapOf(kat.getString("id") to vorl.toDouble()))
         val ue = alleUe[kat.getString("id")]
         val (restText, restFarbe) = restAnzeige(alleUe, kat.getString("id"), budget, ausgegeben + vorl, false)
+        val fremd = fremdText(ue)
+        v.setTextViewText(R.id.budget, if (fremd != null) lilaTeil("$budgetText · $fremd", fremd) else budgetText)
         v.setTextViewText(R.id.rest, if (budget > 0 || (ue != null && ue.geliehen.isNotEmpty())) restText else "")
         v.setTextColor(R.id.rest, restFarbe)
-        v.setImageViewBitmap(R.id.balken, balkenUe(ue, budget, ausgegeben, vorl.toDouble()))
+        v.setImageViewBitmap(R.id.balken, balkenEinmal("v$vorl") { balkenUe(ue, budget, ausgegeben, vorl.toDouble()) })
         v.setOnClickPendingIntent(R.id.kopf, appOeffnen(ctx, 2))
         // v35: ‹ › wechseln die Kategorie dieses Widgets (Einstellung „Pfeile im Widget“, Standard aus)
         val pfeile = daten.optJSONObject("einstellungen")?.optBoolean("widgetPfeile", false) == true && Logik.budgetKategorien(daten).size > 1
@@ -271,13 +312,9 @@ object Widgets {
         // Betrag antippen: genauen Betrag in der App eintippen (Kategorie ist schon gewählt)
         v.setOnClickPendingIntent(R.id.betragbereich, PendingIntent.getActivity(ctx, 700000 + id, Kurzbefehle.eintragenIntent(ctx, kat.getString("id")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
 
-        // Knöpfe +5 / +10 / −5 (klein: höchstens 2)
-        val alle = mutableListOf<Int>()
-        val arr = kat.optJSONArray("schritte")
-        if (arr != null) for (i in 0 until arr.length()) alle.add(arr.optInt(i))
-        if (alle.isEmpty()) alle.addAll(listOf(5, 10))
-        val schritte = if (klein) (alle.filter { it > 0 }.take(2).ifEmpty { alle.take(2) }) else alle.take(3)
-        val knopfIds = intArrayOf(R.id.s1, R.id.s2, R.id.s3)
+        // v51: Plus-Knöpfe aus den Einstellungen dieses Widgets (mehrmals tippen = zusammenzählen)
+        val schritte = WidgetZustand.schritte(ctx, id, kat).take(max(1, knoepfe))
+        val knopfIds = intArrayOf(R.id.s1, R.id.s2, R.id.s3, R.id.s4)
         for ((i, kid) in knopfIds.withIndex()) {
             if (i < schritte.size) {
                 val w = schritte[i]
@@ -300,6 +337,7 @@ object Widgets {
                 hatVorl -> vorherText
                 phase == "gebucht" && letzte != null -> Logik.euro(letzte.optDouble("betrag")).let { b -> rotBetrag("− $b gebucht. " + kat.optString("frage", "Wo?"), "− $b") }
                 letzte != null && System.currentTimeMillis() - WidgetZustand.letzteZeit(ctx, id) < ZULETZT_ZEIGEN_MS -> Logik.euro(letzte.optDouble("betrag")).let { b -> rotBetrag("Zuletzt: − $b · " + (letzte.optString("ort").takeIf { it.isNotEmpty() && it != "null" } ?: "ohne Ort"), "− $b") }
+                fremd != null -> lilaTeil(restText.toString() + " · " + fremd, fremd)
                 budget > 0 -> restText.toString() + " · Budget " + Logik.euro(budget)
                 else -> "ohne Budget"
             })
@@ -352,6 +390,20 @@ object Widgets {
         return v
     }
 
+    // v51: „10 € für Tabak“ – ein anderes Budget ist aufgebraucht und nutzt dieses mit (lila)
+    fun fremdText(ue: Logik.UeInfo?): String? {
+        if (ue == null || ue.fremd <= 0.004 || ue.fremdVon.isEmpty()) return null
+        val namen = ue.fremdVon.map { it.first.optString("name") }.distinct()
+        return Logik.euro(ue.fremd) + " für " + (if (namen.size == 1) namen[0] else namen.size.toString() + " andere")
+    }
+    private fun lilaTeil(text: String, teil: String): CharSequence {
+        val i = text.lastIndexOf(teil)
+        if (i < 0) return text
+        val sp = SpannableString(text)
+        sp.setSpan(ForegroundColorSpan(LILA), i, i + teil.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sp
+    }
+
     // v48: Rest mit Budget-Übergang: „noch X“, „→ Sonstiges noch Y“ (lila), „X drüber“ (rot)
     private const val LILA = 0xFFC3A6E0.toInt()
     fun restAnzeige(alle: Map<String, Logik.UeInfo>, id: String, budget: Double, aus: Double, mini: Boolean): Pair<CharSequence, Int> {
@@ -369,7 +421,7 @@ object Widgets {
     /** v48: Balken mit Übergang: eigenes Budget (türkis), von anderen genutzt (lila, blass), aus dem Puffer (lila), drüber (rot); vorläufig gestreift. */
     fun balkenUe(ue: Logik.UeInfo?, budget: Double, ausgegeben: Double, vorl: Double): Bitmap {
         if (ue == null || (ue.geliehen.isEmpty() && ue.fremd <= 0.004 && ue.drueber <= 0.004)) return balken(budget, ausgegeben, vorl)
-        val b = 600; val h = 16
+        val b = 300; val h = 8
         val bmp = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val form = Path().apply { addRoundRect(RectF(0f, 0f, b.toFloat(), h.toFloat()), h / 2f, h / 2f, Path.Direction.CW) }
@@ -388,9 +440,9 @@ object Widgets {
         if (vorl > 0) {
             val w = (min(vorl, basis) / basis * b).toFloat(); val ende = x; val start = (ende - w).coerceAtLeast(0f)
             c.save(); c.clipRect(start, 0f, ende, h.toFloat())
-            p.color = 0x66FFFFFF; p.strokeWidth = 5f
+            p.color = 0x66FFFFFF; p.strokeWidth = 2.5f
             var sx = start - h
-            while (sx < ende + h) { c.drawLine(sx, h.toFloat(), sx + h, 0f, p); sx += 10f }
+            while (sx < ende + h) { c.drawLine(sx, h.toFloat(), sx + h, 0f, p); sx += 5f }
             c.restore()
         }
         return bmp
@@ -398,7 +450,7 @@ object Widgets {
 
     /** Balken als Bild: ausgegeben (Akzent) + vorläufig (gestreift). */
     fun balken(budget: Double, ausgegeben: Double, vorl: Double): Bitmap {
-        val b = 600; val h = 16
+        val b = 300; val h = 8
         val bmp = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val form = Path().apply { addRoundRect(RectF(0f, 0f, b.toFloat(), h.toFloat()), h / 2f, h / 2f, Path.Direction.CW) }
@@ -417,9 +469,9 @@ object Widgets {
             c.save()
             c.clipRect(wA, 0f, wA + wV, h.toFloat())
             p.color = 0xFFC9D27A.toInt()
-            p.strokeWidth = 5f
+            p.strokeWidth = 2.5f
             var x = wA - h
-            while (x < wA + wV + h) { c.drawLine(x, h.toFloat(), x + h, 0f, p); x += 10f }
+            while (x < wA + wV + h) { c.drawLine(x, h.toFloat(), x + h, 0f, p); x += 5f }
             c.restore()
         }
         return bmp

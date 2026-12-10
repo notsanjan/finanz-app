@@ -453,6 +453,16 @@ export function weiterZiel(daten, k) {
   const p = pufferKategorie(daten, k);
   return p && gleich(p) ? p : null;
 }
+// v51: Ist eine erkannte Zahlung schon gebucht? Gleiche Zeit (aus der Benachrichtigung) und gleicher Betrag –
+// auch wenn sie beim Buchen auf zwei Kategorien aufgeteilt wurde (dann zählt die Summe).
+export function schonGebucht(daten, v) {
+  if (!v || !v.zeit) return null;
+  const gleich = (daten.buchungen || []).filter((b) => b.zeit === v.zeit);
+  if (!gleich.length) return null;
+  const betrag = Number(v.betrag) || 0;
+  const summe = gleich.reduce((a, b) => a + (Number(b.betrag) || 0), 0);
+  return Math.abs(summe - betrag) < 0.005 || gleich.some((b) => Math.abs((Number(b.betrag) || 0) - betrag) < 0.005) ? gleich : null;
+}
 export function budgetUebergang(daten, s, extra = {}) {
   const kats = (daten.kategorien || []).filter((k) => k.art === 'budget');
   const info = new Map();

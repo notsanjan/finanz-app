@@ -9,11 +9,13 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v50';
+export const APP_VERSION = 'finanz-v51';
 const NEU_IN_VERSION = [
-  'Budget-Widget in jeder Größe: 1 × 1 antippen = eintragen; 2 × 1 und 1 × 2 mit „+ 5“, „✓ buchen“ und „Rückgängig“; ab 4 × 1 mit + 5 / + 10; ab 2 × 2 wie bisher. Widget lange drücken und an den Punkten ziehen.',
-  'Aus Version 49: Puffer frei wählen (z. B. Sonstiges), Widgets zeigen „→ Sonstiges noch X €“.',
-  'Aus Version 48: neue Startseite, Einnahmen/Ausgaben/Geldfluss, Notizen, Fixkosten- und Versicherungsseite, Monatsende automatisch mit Kontostand.'
+  'Widgets: „+ 5“ geht jetzt in jeder Größe (vorher tat es bei manchen Kategorien nichts). Mehrmals tippen zählt zusammen.',
+  'Pro Widget eigene Plus-Knöpfe (z. B. +2, +5, +20): Widget lange drücken → Widget bearbeiten (Stift). Bis zu 4 Knöpfe, je nach Größe.',
+  'Größen: 1 × 1 ohne Knöpfe, 1 × 2 mit bis zu 3 Knöpfen, 1 × 3 mit 2, 1 × 4 mit 3, ab 2 Reihen bis zu 4. Der Betrag wird nicht mehr abgeschnitten.',
+  'Widgets zeigen lila, wenn ein anderes Budget dieses mitnutzt („10 € für Tabak“).',
+  'Erkannte Zahlungen werden nicht mehr doppelt vorgeschlagen, auch nicht nach dem Aufteilen auf zwei Kategorien.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -154,7 +156,13 @@ async function pruefeAuftrag() {
 // BETA: erkannte Zahlungen laden (Liste liegt im Android-Teil)
 async function ladeVorschlaege() {
   const alt = (z.vorschlaege || []).length;
-  z.vorschlaege = await D.vorschlaegeHolen();
+  let liste = await D.vorschlaegeHolen();
+  // v51: schon gebuchte Zahlungen (gleiche Zeit, gleicher Betrag) still aussortieren – sonst wurden sie doppelt gebucht
+  if (z.daten && liste.length) {
+    const doppelt = liste.filter((v) => R.schonGebucht(z.daten, v)).map((v) => v.id);
+    if (doppelt.length) { await D.vorschlaegeEntfernen(doppelt); liste = liste.filter((v) => !doppelt.includes(v.id)); }
+  }
+  z.vorschlaege = liste;
   if (z.vorschlaege.length !== alt) render();
 }
 // Neuer Monat: einmal pro App-Start nach dem Rest des Vormonats fragen (nur wenn nichts anderes offen ist)
@@ -2860,7 +2868,7 @@ const EBENEN = {
       <section class="karte">
         <div class="label">Knöpfe im Widget (bis zu 3)</div>
         <div class="wahl sechs" style="grid-template-columns:repeat(3,minmax(0,1fr))">${schritte}</div>
-        <p class="hinweistext">So viel bucht ein Tipp im Widget. Genaue Beträge: ＋ in der App oder auf den Betrag im Widget tippen.</p>
+        <p class="hinweistext">So viel bucht ein Tipp im Widget. Jedes Widget kann eigene Knöpfe haben: Widget lange drücken → bearbeiten. Genaue Beträge: ＋ in der App oder auf den Betrag im Widget tippen.</p>
       </section>
       <section class="karte">
         <div class="label">Nach dem Buchen fragen</div>
@@ -3475,6 +3483,12 @@ const AKTION = {
   },
   'vs-buchen': async () => {
     const eb = oben(); const e = eb.entwurf; const v = z.vorschlaege[0]; if (!v) return;
+    if (R.schonGebucht(z.daten, v)) {
+      await D.vorschlaegeEntfernen([v.id]); z.vorschlaege = z.vorschlaege.slice(1);
+      if (z.vorschlaege.length) AKTION.vorschlaege(); else { z.ebenen.pop(); render(); }
+      zeigeToast('Diese Zahlung ist schon gebucht – nicht noch einmal');
+      return;
+    }
     const betrag = zahl(e.betragText);
     if (isNaN(betrag) || betrag <= 0) { eb.fehler = 'Bitte einen Betrag über 0 € eintragen.'; renderEbenen(); return; }
     if (!e.kategorieId) { eb.fehler = 'Bitte eine Kategorie wählen.'; renderEbenen(); return; }
