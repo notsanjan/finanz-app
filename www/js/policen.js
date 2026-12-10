@@ -115,3 +115,24 @@ export function policeHtml(daten, p, heute, h) {
     + liste('Besonderheiten', p.besonderheiten, 'besonders', h, '★') + verlauf + doks
     + `<p class="hinweistext">Angaben aus deinen Unterlagen${p.stand ? ', Stand ' + h.esc(h.kurz(p.stand)) : ''}. Maßgeblich sind Police und Bedingungen. Keine Rechts- oder Finanzberatung.</p>`;
 }
+
+// v55: „Als Nächstes“ im Reiter Versicherung – offene Punkte aus den Policen, mit Datum, wenn eins im Text steht,
+// dazu der späteste Tag für eine Kündigung, wenn er in den nächsten 120 Tagen liegt
+export function datumAusText(t) {
+  const m = /(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(String(t || ''));
+  if (!m) return null;
+  return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+}
+export function naechsteSchritte(daten, heute) {
+  const l = [];
+  for (const p of daten.policen || []) {
+    for (const t of p.todos || []) {
+      const bis = datumAusText(t);
+      if (bis && tageBis(heute, bis) < -14) continue;
+      l.push({ policeId: p.id, wo: p.name, text: t, bis });
+    }
+    const kb = kuendigenBis(p);
+    if (kb && tageBis(heute, kb) >= 0 && tageBis(heute, kb) <= 120) l.push({ policeId: p.id, wo: p.name, text: `Kündigen zum ${datumLang(p.kuendigung.fruehestens)} möglich`, bis: kb });
+  }
+  return l.sort((a, b) => (a.bis && b.bis ? (a.bis < b.bis ? -1 : a.bis > b.bis ? 1 : 0) : a.bis ? -1 : b.bis ? 1 : 0));
+}

@@ -11,11 +11,12 @@ import * as C from './csv.js';
 import * as P from './policen.js';
 import * as AW from './auswertung.js';
 
-export const APP_VERSION = 'finanz-v54';
+export const APP_VERSION = 'finanz-v55';
 const NEU_IN_VERSION = [
-  'Unten gibt es jetzt eine Leiste mit fünf Bereichen: Heute, Geld, Eintragen (＋ in der Mitte), Auswertung und Konten. Die Startseite zeigt nur noch das Wichtigste.',
-  'Auswertung: Ausgaben Tag für Tag als Säulen, eine oder zwei Wochen. Säule antippen zeigt den Tag nach Kategorien, Kategorie antippen die einzelnen Buchungen. Gestreift = noch nicht abgebucht.',
-  'Neu: Ausblick (Konsum bis zum nächsten Übertrag, Was wäre wenn, Ziele, Vermögen in 12 Monaten, Muster) und Steuer-Check mit deinen Werbungskosten.'
+  'Neuer Look: Jeder Bereich hat seine eigene Farbe (Heute türkis, Geld rot, Auswertung lila, Versicherung gelb, Konten blau). Kategorien haben jetzt klar unterscheidbare Farben.',
+  'Versicherung ist ein eigener Punkt in der Leiste unten: was du im Monat zahlst, was als Nächstes zu tun ist und alle Verträge als Liste.',
+  'Auswertung in einer Karte: Beträge stehen in den Säulen, darunter eine Legende mit Summen. Tag antippen zeigt die Kategorien, Kategorie antippen klappt die Buchungen auf.',
+  'Konten ruhiger: oben dein Geld gesamt, darunter „Zum Ausgeben“ und „Gespart“ als Liste.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false, tab: 'heute', aw: { zwei: false, offset: 0, tag: null, kat: null } };
@@ -221,9 +222,11 @@ function render() {
   let inhalt;
   if (tab === 'geld') inhalt = tabKopf('Ein- und Ausgaben') + geldTab();
   else if (tab === 'auswertung') inhalt = tabKopf('Auswertung') + auswertungTab();
-  else if (tab === 'konten') inhalt = tabKopf('Konten und Verträge') + kontenTab();
+  else if (tab === 'versicherung') inhalt = tabKopf('Versicherungen') + versicherungTab();
+  else if (tab === 'konten') inhalt = tabKopf('Konten') + kontenTab();
   else inhalt = kopf() + (z.ansicht === 'monat' ? (gfAn() && !z.bearbeiten ? startSeite() : monatAnsicht()) : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht());
   // v54: Leiste unten statt ＋ rechts (Wunsch Jan: „unten ein paar Icons … alles auf der Startseite ist zu viel“)
+  a.dataset.bereich = BEREICH_FARBE[tab] ? tab : 'heute'; // v55: Farbe des Bereichs
   a.innerHTML = inhalt + (z.bearbeiten ? '' : navLeiste());
   renderEbenen();
 }
@@ -462,7 +465,8 @@ function gehaltsmonatSchalter() {
   return `<button class="schalter" role="switch" aria-checked="${an}" data-a="gehaltsmonat" ${tag > 1 || an ? '' : 'disabled'}><span class="t">Monat von Gehalt zu Gehalt<br><span class="klein">${esc(text)}</span></span><span class="spur"></span></button>`;
 }
 // v48: Farbe je Budget, damit ein Übergang („weiter aus Puffer“) in der Farbe des anderen Budgets weiterläuft
-const BUDGET_FARBEN = ['#7fd6c8', '#c9d27a', '#7fb3e8', '#e7b28a', '#e6a3c4', '#d6a07f', '#a7c4a0', '#b9b0e6'];
+// v55: acht klar unterscheidbare Farben (auch bei Farbschwäche geprüft), vorher sahen sich mehrere ähnlich
+const BUDGET_FARBEN = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767', '#d6dc6a', '#a0aba8'];
 function budgetFarbe(k) {
   if (k.farbe) return k.farbe;
   if (R.istPufferKat(z.daten, k)) return '#c3a6e0';
@@ -800,7 +804,7 @@ function abbuchungenKarte() {
   const zeile = (n) => `<button class="ab-zeile" data-a="fixkosten" data-id="${esc(n.fixkosten.id)}"><span class="ab-tag">${kurzTag(n.datum)}<small>${WT[new Date(n.datum + 'T12:00:00').getDay()]}</small></span><span class="ab-n">${esc(n.fixkosten.name)}<small>${esc([n.fixkosten.wieOft === 'monatlich' ? '' : (R.RHYTHMUS_TEXT[n.fixkosten.wieOft] || '') + (rk ? ' · zahlt die Rücklage' : ''), n.verschoben ? `fällig ${kurzTag(n.faellig)}` : ''].filter(Boolean).join(' · '))}</small></span><span class="ab-b minus-zahl">− ${R.euro(n.betrag)}</span></button>`;
   return `<section class="karte ab-karte"><div class="ab-kopf"><span class="label">Nächste Abbuchungen</span>${bis ? `<span class="klein">bis Gehalt: ${R.euroRund(summe)}</span>` : ''}</div>
     ${liste.length ? liste.map(zeile).join('') : '<p class="hinweistext">Keine Fixkosten eingetragen.</p>'}
-    <div class="zwei"><button class="knopf" data-a="bereich" data-wert="fixkosten">Alle Fixkosten</button><button class="knopf" data-a="bereich" data-wert="versicherungen">Versicherungen</button></div></section>`;
+    <div class="zwei"><button class="knopf" data-a="bereich" data-wert="fixkosten">Alle Fixkosten</button><button class="knopf" data-a="tab" data-wert="versicherung">Versicherungen</button></div></section>`;
 }
 function konsumKarte() {
   const h = heute(), s = heuteYm();
@@ -1485,50 +1489,134 @@ function ebeneHtml(eb, i) {
   return f(eb, i).replace(/class="(seite|schleier)"/, (m) => `${m} style="z-index:${20 + i * 2}"`);
 }
 
-// ---------- v54: Leiste unten und Reiter ----------
+// ---------- v54/v55: Leiste unten und Reiter ----------
+// v55 (Wunsch Jan: „alles sieht gleich aus … keine Unterschiede farblich“): jeder Bereich hat eine eigene Farbe
+const BEREICH_FARBE = { heute: '#7fd6c8', geld: '#f2a495', auswertung: '#b9a3f0', versicherung: '#e3c76a', konten: '#6fa8f0' };
 const NAV_ICON = {
   heute: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
   geld: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   auswertung: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
+  versicherung: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>',
   konten: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>'
 };
 function navLeiste() {
   const tab = z.tab || 'heute';
-  const t = (id, name) => `<button class="nav-tab" data-a="tab" data-wert="${id}" aria-current="${tab === id ? 'page' : 'false'}"><span class="nav-blase">${NAV_ICON[id]}</span><span>${name}</span></button>`;
-  return `<nav class="nav-leiste" aria-label="Bereiche">${t('heute', 'Heute')}${t('geld', 'Geld')}<button class="nav-plus" data-a="eintragen" aria-label="Ausgabe, Einnahme, Übertrag oder Abo eintragen">${FAB_ICON}</button>${t('auswertung', 'Auswertung')}${t('konten', 'Konten')}</nav>`;
+  const t = (id, name) => `<button class="nav-tab" data-a="tab" data-wert="${id}" style="--f:${BEREICH_FARBE[id]}" aria-current="${tab === id ? 'page' : 'false'}"><span class="nav-blase">${NAV_ICON[id]}</span><span class="nav-name">${name}</span></button>`;
+  return `<nav class="nav-leiste" aria-label="Bereiche">${t('heute', 'Heute')}${t('geld', 'Geld')}<button class="nav-plus" data-a="eintragen" aria-label="Ausgabe, Einnahme, Übertrag oder Abo eintragen">${FAB_ICON}</button>${t('auswertung', 'Auswertung')}${t('versicherung', 'Versicherung')}${t('konten', 'Konten')}</nav>`;
 }
-function tabKopf(titel) {
-  return `<header class="kopf tab-kopf"><h1 class="seitentitel">${esc(titel)}</h1><button class="knopf rund leise" data-a="bereich" data-wert="einstellungen" aria-label="Einstellungen und Sicherung">${KACHEL_ICON.zahnrad}</button></header>`;
+function tabKopf(titel, rechts = '') {
+  return `<header class="kopf tab-kopf"><span class="bereich-strich" aria-hidden="true"></span><h1 class="seitentitel">${esc(titel)}</h1>${rechts}<button class="knopf rund leise" data-a="bereich" data-wert="einstellungen" aria-label="Einstellungen und Sicherung">${KACHEL_ICON.zahnrad}</button></header>`;
+}
+// Eine Zeile mit farbigem Symbol links, Name und Unterzeile in der Mitte, Wert rechts
+function zlZeile({ attr = '', zeichen = '', farbe = 'var(--bereich)', name, unter = '', wert = '', wertUnter = '', wertKlasse = '', pfeil = false }) {
+  const tag = attr ? 'button' : 'div';
+  return `<${tag} class="zl" ${attr}><span class="zl-icon" style="--f:${farbe}" aria-hidden="true">${zeichen}</span><span class="zl-t"><span class="zl-n">${esc(name)}</span>${unter ? `<small>${unter}</small>` : ''}</span>${wert ? `<span class="zl-w"><b class="${wertKlasse}">${wert}</b>${wertUnter ? `<small>${esc(wertUnter)}</small>` : ''}</span>` : ''}${pfeil ? '<span class="zl-pfeil" aria-hidden="true">›</span>' : ''}</${tag}>`;
 }
 function linkListe(eintraege) {
-  return `<section class="karte liste">${eintraege.map(([attr, icon, name, unter]) => `<button class="posten" ${attr}><span class="t"><span class="n">${icon} ${esc(name)}</span>${unter ? `<small>${esc(unter)}</small>` : ''}</span>${PFEIL}</button>`).join('')}</section>`;
+  return `<section class="karte zl-liste">${eintraege.map(([attr, icon, name, unter, farbe]) => zlZeile({ attr, zeichen: icon, farbe: farbe || 'var(--bereich)', name, unter: unter ? esc(unter) : '', pfeil: true })).join('')}</section>`;
 }
 function geldTab() {
   return geldSeite(true) + linkListe([
-    ['data-a="bereich" data-wert="fixkosten"', '📋', 'Fixkosten', 'alle Verträge und Abbuchungen'],
-    ['data-a="bereich" data-wert="abos"', '↻', 'Abos', ''],
-    ['data-a="bereich" data-wert="geplant"', '🗓️', 'Geplante Ausgaben', ''],
-    ['data-a="tab-verlauf"', '🧾', 'Verlauf', 'alle Buchungen mit Suche']
+    ['data-a="bereich" data-wert="fixkosten"', '📋', 'Fixkosten', 'alle Verträge und Abbuchungen', '#f2a495'],
+    ['data-a="bereich" data-wert="abos"', '↻', 'Abos', '', '#e88fc0'],
+    ['data-a="bereich" data-wert="geplant"', '🗓️', 'Geplante Ausgaben', '', '#e3c76a'],
+    ['data-a="tab-verlauf"', '🧾', 'Verlauf', 'alle Buchungen mit Suche', '#6fa8f0']
   ]) + '<div class="fab-platz"></div>';
 }
+
+// ---------- v55: Konten (Wunsch Jan: „Wenn ich auf Konten gehe, bin ich ziemlich erschlagen“) ----------
+const SPAR_FARBEN = ['#6fa8f0', '#5fd0bd', '#e3c76a', '#f0b27a', '#e88fc0', '#8fd6a0', '#b9a3f0'];
+function kontoZeichen(name) {
+  const n = String(name || '').toLowerCase();
+  if (/depot|etf|aktie|fonds/.test(n)) return '📈';
+  if (/gold|silber|edelmetall/.test(n)) return '🥇';
+  if (/bauspar|wohn|haus/.test(n)) return '🏠';
+  if (/rücklage|ruecklage/.test(n)) return '🗓️';
+  return '💰';
+}
+function kontenDaten() {
+  const h = heute(), ausgeben = [], gespart = [], andere = [];
+  const v = K.vorschau(z.daten, h), e = eingangInfo(v);
+  ausgeben.push({ name: K.kontoName(z.daten), farbe: '#e8eeec', zeichen: '🏦', attr: 'data-a="kontostand"', stand: v ? v.heute : null,
+    unter: e ? e.klein : 'Stand eintragen, dann siehst du, was bis zum Gehalt bleibt',
+    wert: e ? (e.warn ? '− ' + R.euroRund(-e.verfuegbar) : R.euroRund(e.verfuegbar)) : '', wertUnter: e ? (e.warn ? 'fehlen' : 'verfügbar') : '', wertKlasse: e && e.warn ? 'minus-zahl' : '' });
+  const u = R.konsumKonto(z.daten) ? R.konsumUebersicht(z.daten, h) : null;
+  if (u) ausgeben.push({ name: u.konto.name, farbe: '#c3a6e0', zeichen: '🛒', attr: 'data-a="bereich" data-wert="konsum"', stand: u.stand,
+    unter: u.stand > 0 ? `≈ ${esc(R.euroRund(u.proTag))} pro Tag bis ${esc(kurzTag(u.naechster))}` : `bis ${esc(kurzTag(u.naechster))}`,
+    wert: u.stand < 0 ? '− ' + R.euroRund(-u.stand) : R.euroRund(u.stand), wertUnter: u.stand < 0 ? 'überzogen' : 'noch', wertKlasse: u.stand < 0 ? 'minus-zahl' : '' });
+  else if (budgetKats().length) ausgeben.push({ name: 'Budgets', farbe: '#c3a6e0', zeichen: '🛒', attr: 'data-a="bereich" data-wert="konsum"', stand: null, unter: 'was du in deinen Budgets noch hast', wert: '', wertUnter: '' });
+  const rk = R.ruecklage(z.daten);
+  if (rk) { const st = R.ruecklageStand(z.daten, h); gespart.push({ name: rk.name || 'Rücklagenkonto', farbe: '#8d9895', zeichen: '🗓️', attr: 'data-a="ruecklage"', stand: st, unter: `zahlt jährliche Kosten${Number(rk.betrag) > 0 ? ` · + ${esc(R.euroRund(rk.betrag))} am\u00a0${rk.tag || 1}.` : ''}`, wert: vzRund(st) }); }
+  let i = 0;
+  for (const sp of R.sparratenNormal(z.daten).concat(R.sparratenExtern(z.daten))) {
+    const rate = Number(sp.betrag) || 0;
+    const rateText = sp.offen ? 'Betrag offen' : rate > 0 ? `+ ${esc(R.euroRund(rate))} am\u00a0${sp.tag || 1}.` : '';
+    if (R.kontoArt(sp) === 'extern') { andere.push({ name: sp.name, farbe: '#d8bc8c', zeichen: '➡️', attr: `data-a="sparkonto" data-id="${esc(sp.id)}"`, stand: null, unter: [rateText, 'Geld wird dort ausgegeben'].filter(Boolean).join(' · '), wert: rate > 0 ? R.euroRund(rate) : '', wertUnter: rate > 0 ? 'im Monat' : '' }); continue; }
+    const farbe = sp.farbe || SPAR_FARBEN[i++ % SPAR_FARBEN.length];
+    const st = R.sparStand(sp, h, z.daten);
+    const auf = R.kontoAufteilung(z.daten, sp, h);
+    const zi = R.sparziel(sp, h, z.daten);
+    const teile = [];
+    if (auf.aktiv) teile.push(`<span class="${auf.unterSockel ? 'warn-text' : ''}">davon frei ${esc(vzRund(auf.frei))}</span>${auf.toepfe.length ? ` · ${auf.toepfe.length === 1 ? '1 Topf' : auf.toepfe.length + ' Töpfe'}` : ''}`);
+    if (zi) teile.push(zi.erreicht ? 'Ziel erreicht ✓' : `Ziel ${esc(R.euroRund(zi.ziel))} · ${Math.floor(zi.anteil * 100)} %`);
+    if (rateText && teile.length < 2) teile.push(rateText);
+    gespart.push({ name: sp.name, farbe, zeichen: kontoZeichen(sp.name), attr: `data-a="sparkonto" data-id="${esc(sp.id)}"`, stand: st, unter: teile.join(' · ') || 'kein fester Übertrag', wert: vzRund(st) });
+  }
+  return { ausgeben, gespart, andere };
+}
 function kontenTab() {
-  const t = monatTeile(heuteYm());
-  return gesamtKarte() + eingangKarte() + (t.konten || '<div class="leerzustand">Noch kein Konto eingerichtet.</div>')
-    + `<div class="zwei"><button class="knopf akzent" data-a="sparkonto">${ICON.plus} Konto anlegen</button>${t.rk ? '' : '<button class="knopf" data-a="ruecklage">Rücklagenkonto</button>'}</div>`
-    + (P.policenListeHtml(z.daten, heute(), POLICE_H) || '')
-    + linkListe([
-      ['data-a="bereich" data-wert="versicherungen"', '🛡️', 'Versicherungen', 'alle Verträge, Leistungen, Kündigung'],
-      ['data-a="bereich" data-wert="schulden"', '💸', 'Schulden', ''],
-      ['data-a="bereich" data-wert="konsum"', '🛒', 'Konsum und Budgets', '']
-    ]) + '<div class="fab-platz"></div>';
+  const d = kontenDaten();
+  const mitStand = d.ausgeben.concat(d.gespart).filter((x) => x.stand != null);
+  const summe = mitStand.reduce((a, x) => a + x.stand, 0), plus = mitStand.reduce((a, x) => a + Math.max(0, x.stand), 0) || 1;
+  const gesamt = mitStand.length ? `<section class="karte gesamt-neu"><div class="klein">Dein Geld gesamt</div><div class="gn-zahl">${vzRund(summe)}</div>
+    <div class="gn-balken">${mitStand.filter((x) => x.stand > 0).map((x) => `<span style="flex:${(x.stand / plus * 100).toFixed(2)};background:${x.farbe}"></span>`).join('')}</div>
+    <div class="gn-legende">${mitStand.map((x) => `<span><i style="background:${x.farbe}"></i>${esc(x.name)}</span>`).join('')}</div></section>` : '';
+  const gruppe = (titel, l) => (l.length ? `<div class="gruppen-kopf">${titel}</div><section class="karte zl-liste">${l.map((x) => zlZeile(Object.assign({}, x, { pfeil: false }))).join('')}</section>` : '');
+  const rk = R.ruecklage(z.daten);
+  return gesamt + gruppe('Zum Ausgeben', d.ausgeben) + gruppe('Gespart', d.gespart) + gruppe('Andere Konten', d.andere)
+    + `<div class="zwei"><button class="knopf rahmen" data-a="sparkonto">${ICON.plus} Konto anlegen</button><button class="knopf" data-a="bereich" data-wert="schulden">Schulden</button></div>`
+    + (rk ? '' : '<button class="knopf leise" data-a="ruecklage">Rücklagenkonto einrichten</button>')
+    + '<div class="fab-platz"></div>';
 }
 
-// ---------- v54: Auswertung Tag für Tag ----------
+// ---------- v55: Versicherung als eigener Reiter (Wunsch Jan: „Versicherung soll unten ein eigener Punkt sein“) ----------
+const VERS_FARBEN = ['#e3c76a', '#6fa8f0', '#5fd0bd', '#c3a6e0', '#f0b27a', '#e88fc0'];
+function versicherungTab() {
+  const h = heute(), s = heuteYm();
+  const policen = z.daten.policen || [];
+  const verknuepft = new Set(policen.flatMap((p) => p.fixkostenIds || []));
+  const lose = versListe(s).filter((x) => x.laeuft && !verknuepft.has(x.f.id));
+  const proMonat = policen.reduce((a, p) => a + P.beitrag(z.daten, p, s).monat, 0) + lose.reduce((a, x) => a + x.proMonat, 0);
+  const alleFk = policen.flatMap((p) => P.beitrag(z.daten, p, s).fixkosten).concat(lose.map((x) => x.f));
+  const naechste = alleFk.length ? R.naechsteAbbuchungen({ fixkosten: alleFk }, h).filter((n) => n.betrag > 0)[0] : null;
+  const anzahl = policen.length + lose.length;
+  if (!anzahl) return `<section class="karte"><p class="hinweistext">Noch keine Versicherung eingetragen.</p><button class="knopf rahmen" data-a="vers-neu">${ICON.plus} Versicherung hinzufügen</button></section><div class="fab-platz"></div>`;
+  const kopf = `<section class="karte vs-zahlen"><div><b>${anzahl}</b><small>${anzahl === 1 ? 'Vertrag' : 'Verträge'}</small></div><div><b class="minus-zahl">${R.euroRund(proMonat)}</b><small>im Monat</small></div><div><b>${naechste ? esc(kurzTag(naechste.datum)) : '–'}</b><small>${naechste ? 'nächste Abbuchung' : 'keine Abbuchung'}</small></div></section>`;
+  const schritte = P.naechsteSchritte(z.daten, h);
+  const datiert = schritte.filter((x) => x.bis);
+  const zeigen = (datiert.length ? datiert : schritte).slice(0, 2);
+  const naechstes = zeigen.length ? `<section class="karte vs-naechstes"><div class="label">Als Nächstes</div>${zeigen.map((x) => `<button class="vs-schritt" data-a="police" data-id="${esc(x.policeId)}"><span><b>${esc(x.text)}</b><small>${esc(x.wo)}</small></span>${x.bis ? `<span class="vs-bis ${x.bis < h ? 'vorbei' : ''}">${x.bis < h ? 'war bis ' : 'bis '}${esc(kurzTag(x.bis))}</span>` : ''}</button>`).join('')}${schritte.length > zeigen.length ? `<small class="klein">${schritte.length - zeigen.length} ${schritte.length - zeigen.length === 1 ? 'weiterer Punkt' : 'weitere Punkte'} in den Verträgen</small>` : ''}</section>` : '';
+  const zeilen = policen.map((p, i) => {
+    const b = P.beitrag(z.daten, p, s);
+    const monatlich = b.fixkosten.length && b.fixkosten.every((f) => f.wieOft === 'monatlich');
+    const kb = P.kuendigenBis(p);
+    const unter = [p.gesellschaft, p.kuendigung && p.kuendigung.fruehestens ? 'kündbar ab ' + R.MONATE_KURZ[Number(p.kuendigung.fruehestens.slice(5, 7)) - 1] + ' ' + p.kuendigung.fruehestens.slice(0, 4) : '', (p.todos || []).length ? ((p.todos.length === 1 ? '1 Punkt offen' : p.todos.length + ' Punkte offen')) : ''].filter(Boolean).map(esc).join(' · ');
+    return zlZeile({ attr: `data-a="police" data-id="${esc(p.id)}"`, zeichen: esc(p.emoji || '🛡️'), farbe: VERS_FARBEN[i % VERS_FARBEN.length], name: p.name, unter: unter + (kb && kb >= h && kb <= R.datumText(new Date(Date.now() + 60 * 864e5)) ? ` · <span class="warn-text">Brief bis ${esc(kurzTag(kb))}</span>` : ''), wert: R.euroRund(monatlich ? b.monat : b.jahr), wertUnter: monatlich ? 'im Monat' : 'im Jahr', wertKlasse: 'minus-zahl', pfeil: false });
+  }).concat(lose.map((x, i) => zlZeile({ attr: `data-a="fixkosten" data-id="${esc(x.f.id)}"`, zeichen: esc(x.f.emoji || '🛡️'), farbe: VERS_FARBEN[(policen.length + i) % VERS_FARBEN.length], name: x.f.name, unter: esc(R.rhythmusBeschreibung(x.f)) + ' · noch ohne Police', wert: R.euroRund(x.f.wieOft === 'monatlich' ? x.proMonat : x.proMonat * 12), wertUnter: x.f.wieOft === 'monatlich' ? 'im Monat' : 'im Jahr', wertKlasse: 'minus-zahl' }))).join('');
+  return kopf + naechstes + `<div class="gruppen-kopf">Deine Verträge</div><section class="karte zl-liste">${zeilen}</section>`
+    + `<div class="zwei"><button class="knopf rahmen" data-a="vers-neu">${ICON.plus} Hinzufügen</button><button class="knopf" data-a="bereich" data-wert="versicherungen">Alle Details</button></div>`
+    + '<p class="hinweistext">Antippen zeigt alles zum Vertrag. Maßgeblich sind Police und Bedingungen. Keine Rechts- oder Finanzberatung.</p><div class="fab-platz"></div>';
+}
+
+// ---------- v54/v55: Auswertung Tag für Tag ----------
+// v55: eine Karte statt zwei Blöcken (Wunsch Jan: „zwei einzelne Screens … sieht komisch aus“), Beträge in der Säule,
+// Legende mit Summen, Tag als Liste mit aufklappbaren Buchungen
 function awFarbe(k) {
   if (k && k.farbe) return k.farbe;
   if (k && k.art === 'budget') return budgetFarbe(k);
-  const i = z.daten.kategorien.findIndex((x) => x.id === (k && k.id));
-  return i < 0 ? '#a0aba8' : FARBEN[i % FARBEN.length];
+  const l = z.daten.kategorien.filter((x) => x.art !== 'fix' && x.art !== 'budget');
+  const i = l.findIndex((x) => x.id === (k && k.id));
+  return i < 0 ? '#a0aba8' : BUDGET_FARBEN[(budgetKats().length + i) % BUDGET_FARBEN.length];
 }
 function auswertungTab() {
   const h = heute(), aw = z.aw;
@@ -1536,49 +1624,44 @@ function auswertungTab() {
   const tage = AW.tageDaten(z.daten, zr.tage, h);
   const tag = aw.tag && zr.tage.includes(aw.tag) ? aw.tag : (zr.tage.includes(h) ? h : zr.tage[zr.tage.length - 1]);
   const td = tage.find((x) => x.datum === tag);
-  const max = Math.max(20, ...tage.map((x) => x.summe));
-  const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-  const tagName = (d) => { const x = new Date(d + 'T12:00:00'); return `${WT[x.getDay()]} ${x.getDate()}.${x.getMonth() + 1}.`; };
-  const streifen = (f) => `repeating-linear-gradient(135deg,${f} 0 5px,${f}99 5px 9px)`;
+  const max = Math.max(30, ...tage.map((x) => x.summe));
+  const WT2 = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'], WTL = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  const streifen = (f) => `repeating-linear-gradient(135deg,${f} 0 5px,${f}b3 5px 9px)`;
+  const HOEHE = 132;
   const saeulen = tage.map((x) => {
-    const segs = x.proKat.map((g) => `<span style="height:${Math.max(3, g.summe / max * 150).toFixed(1)}px;background:${g.offen ? streifen(awFarbe(g.kategorie)) : awFarbe(g.kategorie)}"></span>`).join('');
-    return `<button class="aw-tag ${x.datum === tag ? 'an' : ''} ${x.zukunft ? 'zukunft' : ''}" data-a="aw-tag" data-wert="${x.datum}" aria-label="${esc(tagName(x.datum))}: ${esc(R.euro(x.summe))}" aria-pressed="${x.datum === tag}">${!aw.zwei && x.summe ? `<small>${Math.round(x.summe)}</small>` : ''}${segs}</button>`;
+    const segs = x.proKat.map((g) => { const hh = g.summe / max * HOEHE, f = awFarbe(g.kategorie); return `<span style="height:${Math.max(4, hh).toFixed(1)}px;background:${g.offen ? streifen(f) : f}">${!aw.zwei && hh >= 17 ? Math.round(g.summe) : ''}</span>`; }).join('');
+    const d = new Date(x.datum + 'T12:00:00');
+    return `<button class="aw-tag ${x.datum === tag ? 'an' : ''} ${x.zukunft ? 'zukunft' : ''}" data-a="aw-tag" data-wert="${x.datum}" aria-label="${WTL[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.: ${esc(R.euro(x.summe))}" aria-pressed="${x.datum === tag}">${segs}${x.summe ? `<small>${Math.round(x.summe)}</small>` : ''}</button>`;
   }).join('');
-  const labels = tage.map((x) => `<span class="${x.datum === tag ? 'an' : ''}">${aw.zwei ? Number(x.datum.slice(8)) : esc(tagName(x.datum).replace(/\.\d+\.$/, '.'))}</span>`).join('');
+  const labels = tage.map((x) => { const d = new Date(x.datum + 'T12:00:00'); return `<span class="${x.datum === tag ? 'an' : ''}">${aw.zwei ? d.getDate() : WT2[d.getDay()]}</span>`; }).join('');
   const ks = AW.kategorieSummen(z.daten, zr);
-  const vgl = ks.vorher ? (ks.summe >= ks.vorher ? `${R.euro(ks.summe - ks.vorher)} mehr` : `${R.euro(ks.vorher - ks.summe)} weniger`) + ' als davor' : 'davor nichts eingetragen';
+  const vgl = ks.vorher ? (Math.abs(ks.summe - ks.vorher) < 0.5 ? 'gleich wie davor' : (ks.summe > ks.vorher ? `${R.euroRund(ks.summe - ks.vorher)} mehr` : `${R.euroRund(ks.vorher - ks.summe)} weniger`) + ' als davor') : '';
   const sd = new Date(zr.start + 'T12:00:00'), ed = new Date(zr.ende + 'T12:00:00');
-  // Tag im Detail: Kategorien als Säule, daneben die Buchungen der gewählten Kategorie
-  let detail = '<p class="hinweistext">An diesem Tag nichts ausgegeben.</p>';
-  if (td && td.proKat.length) {
-    const kat = td.proKat.find((g) => g.kategorie.id === aw.kat) || td.proKat[0];
-    const hoehe = (b, sum, min) => Math.max(min, b / Math.max(sum, 1) * 240).toFixed(0);
-    const kats = [...td.proKat].reverse().map((g) => `<button class="aw-block ${g === kat ? 'an' : ''}" data-a="aw-kat" data-wert="${esc(g.kategorie.id)}" aria-pressed="${g === kat}" style="height:${hoehe(g.summe, td.summe, 46)}px;background:${g.offen ? streifen(awFarbe(g.kategorie)) : awFarbe(g.kategorie)}"><b>${esc(mitEmoji(g.kategorie) + g.kategorie.name)}</b><span>${esc(R.euro(g.summe))}</span></button>`).join('');
-    const ST = { abgeglichen: '✓ mit Bank abgeglichen', offen: '◌ noch nicht abgebucht', vermutlich: 'abgebucht (vermutlich)' };
-    const bus = kat.buchungen.map((x) => `<button class="aw-block" data-a="buchung" data-id="${esc(x.buchung.id)}" style="height:${hoehe(Number(x.buchung.betrag) || 0, kat.summe, 58)}px;background:${x.status === 'offen' ? streifen(awFarbe(kat.kategorie)) : awFarbe(kat.kategorie)}"><b>${esc(R.euro(x.buchung.betrag))}</b><span>${esc(x.buchung.ort || 'ohne Ort')} · ${esc(x.buchung.zeit.slice(11, 16))}</span><small>${ST[x.status]}</small></button>`).join('');
-    detail = `<div class="aw-zwei"><div><div class="aw-unter">Nach Kategorie</div><div class="aw-spalte">${kats}</div></div><div><div class="aw-unter">${esc(kat.kategorie.name)}: einzelne Buchungen</div><div class="aw-spalte">${bus}</div></div></div>
-      <p class="hinweistext">Gestreift = noch nicht abgebucht. Buchung antippen zum Ändern.</p>`;
-  }
-  const maxK = Math.max(1, ...ks.liste.map((x) => x.summe));
-  const summen = ks.liste.map((x) => `<div class="aw-summe"><div><span><i style="background:${awFarbe(x.kategorie)}"></i>${esc(mitEmoji(x.kategorie) + x.kategorie.name)}</span><b>${x.summe > 0 ? rausZ(x.summe) : '0 €'}</b></div>
-    <span class="aw-balken"><span style="width:${(x.summe / maxK * 100).toFixed(1)}%;background:${awFarbe(x.kategorie)}"></span></span>
-    <small>${x.vorher ? (x.summe > x.vorher ? `${R.euro(x.summe - x.vorher)} mehr als davor` : x.summe < x.vorher ? `${R.euro(x.vorher - x.summe)} weniger als davor` : 'gleich wie davor') : 'davor nichts'}</small></div>`).join('');
+  const legende = ks.liste.filter((x) => x.summe > 0).map((x) => `<span><i style="background:${awFarbe(x.kategorie)}"></i>${esc(x.kategorie.name)} <b>${R.euroRund(x.summe)}</b></span>`).join('');
+  const ST = { abgeglichen: '✓ abgeglichen', offen: 'noch nicht abgebucht', vermutlich: '' };
+  const dt = new Date(tag + 'T12:00:00');
+  const kats = td && td.proKat.length ? [...td.proKat].sort((a, b) => b.summe - a.summe).map((g) => {
+    const auf = aw.kat === g.kategorie.id, f = awFarbe(g.kategorie);
+    const bus = auf ? `<div class="aw-buchungen">${g.buchungen.map((x) => `<button class="aw-buchung" data-a="buchung" data-id="${esc(x.buchung.id)}"><span><span>${esc(x.buchung.ort || 'ohne Ort')}</span> <small>· ${esc((x.buchung.zeit || '').slice(11, 16))}${ST[x.status] ? ` · <span class="${x.status === 'offen' ? 'aw-offen' : ''}">${ST[x.status]}</span>` : ''}</small></span><b>${R.euro(x.buchung.betrag)}</b></button>`).join('')}</div>` : '';
+    return `<div class="aw-kat-z"><button class="aw-kat-k" data-a="aw-kat" data-wert="${esc(g.kategorie.id)}" aria-expanded="${auf}"><i style="background:${f}"></i><span class="aw-kat-n"><span>${esc(g.kategorie.name)}</span><span class="aw-spur2"><span style="width:${(g.summe / Math.max(td.summe, 1) * 100).toFixed(0)}%;background:${f}"></span></span></span><b>${R.euro(g.summe)}</b><span class="aw-pfeil" aria-hidden="true">${auf ? ICON.hoch : ICON.runter}</span></button>${bus}</div>`;
+  }).join('') : '<p class="hinweistext">An diesem Tag nichts ausgegeben.</p>';
   const kp = AW.konsumPrognose(z.daten, h);
-  return `<div class="umschalter breit zwei-r"><button data-a="aw-zwei" data-wert="0" aria-pressed="${!aw.zwei}">1 Woche</button><button data-a="aw-zwei" data-wert="1" aria-pressed="${aw.zwei}">2 Wochen</button></div>
-    <div class="aw-nav"><button class="knopf rund" data-a="aw-offset" data-wert="-1" aria-label="Früher">${ICON.links}</button>
-      <div><b>${sd.getDate()}.${sd.getMonth() + 1}. – ${ed.getDate()}.${ed.getMonth() + 1}.${ed.getFullYear()}</b><small><span class="minus-zahl">${esc(R.euro(ks.summe))}</span> ausgegeben · ${esc(vgl)}</small></div>
-      <button class="knopf rund" data-a="aw-offset" data-wert="1" aria-label="Später" ${aw.offset >= 0 ? 'disabled' : ''}>${ICON.rechts}</button></div>
-    <section class="karte aw-karte"><div class="aw-kopf"><span class="label">Ausgaben pro Tag</span><small>Säule antippen</small></div>
-      <div class="aw-saeulen ${aw.zwei ? 'zwei' : ''}">${saeulen}</div><div class="aw-labels ${aw.zwei ? 'zwei' : ''}">${labels}</div></section>
-    <section class="karte"><div class="aw-kopf"><span class="label">${esc(tagName(tag))}</span><b class="minus-zahl">${td && td.summe ? '− ' + esc(R.euro(td.summe)) : ''}</b></div>${detail}</section>
-    ${summen ? `<section class="karte"><div class="label">Im Zeitraum nach Kategorie</div><div class="aw-summen">${summen}</div></section>` : ''}
-    ${kp ? `<button class="karte aus-karte" data-a="ausblick"><span class="label">Ausblick</span><b>${kp.amEnde < 0 ? 'Konsum reicht nicht bis ' + esc(kurzTag(kp.naechster)) : 'Am ' + esc(kurzTag(kp.naechster)) + ' bleiben ≈ ' + esc(R.euroRund(kp.amEnde))}</b><small>bei deinem Tempo der letzten 14 Tage · mehr ›</small></button>` : ''}
+  const sc = AW.steuerCheck(z.daten, Number(h.slice(0, 4)));
+  return `<section class="karte aw-eine">
+      <div class="aw-oben"><div class="aw-zeit"><button class="knopf rund klein-rund" data-a="aw-offset" data-wert="-1" aria-label="Früher">${ICON.links}</button><span>${sd.getDate()}.${sd.getMonth() + 1}. – ${ed.getDate()}.${ed.getMonth() + 1}.</span><button class="knopf rund klein-rund" data-a="aw-offset" data-wert="1" aria-label="Später" ${aw.offset >= 0 ? 'disabled' : ''}>${ICON.rechts}</button></div>
+        <div class="umschalter klein-u" role="group" aria-label="Zeitraum"><button data-a="aw-zwei" data-wert="0" aria-pressed="${!aw.zwei}">7 Tage</button><button data-a="aw-zwei" data-wert="1" aria-pressed="${aw.zwei}">14 Tage</button></div></div>
+      <div class="aw-summe-z">${ks.summe > 0 ? `<b class="minus-zahl">− ${R.euro(ks.summe)}</b>` : '<b class="gedaempft">nichts ausgegeben</b>'}${vgl ? `<small>${esc(vgl)}</small>` : ''}</div>
+      <div class="aw-saeulen ${aw.zwei ? 'zwei' : ''}">${saeulen}</div><div class="aw-labels ${aw.zwei ? 'zwei' : ''}">${labels}</div>
+      ${legende ? `<div class="aw-legende">${legende}</div>` : ''}
+      <div class="aw-tagteil"><div class="aw-tagkopf"><b>${WTL[dt.getDay()]}, ${dt.getDate()}.${dt.getMonth() + 1}.</b><b class="minus-zahl">${td && td.summe ? '− ' + R.euro(td.summe) : ''}</b></div>${kats}</div>
+      ${td && td.proKat.some((g) => g.offen) ? '<p class="hinweistext">Gestreift = noch nicht abgebucht. Kategorie antippen zeigt die Buchungen.</p>' : ''}
+    </section>
     ${linkListe([
-      ['data-a="ausblick"', '🔭', 'Ausblick und Was wäre, wenn', 'Prognose, Ziele, Muster'],
-      ['data-a="geld" data-wert="fluss"', '🌊', 'Geldfluss', 'wohin das Gehalt fließt'],
-      ['data-a="auswertung"', '📊', 'Monate vergleichen', 'Budgets, Orte, Vormonat'],
-      ['data-a="steuer"', '🧾', 'Steuer-Check ' + h.slice(0, 4), 'Werbungskosten gesammelt'],
-      ['data-a="zinseszins"', '📈', 'Zinseszins-Rechner', '']
+      ['data-a="ausblick"', '🔭', 'Ausblick und Was wäre, wenn', kp ? (kp.amEnde < 0 ? 'Konsum reicht nicht bis ' + kurzTag(kp.naechster) : 'am ' + kurzTag(kp.naechster) + ' bleiben ≈ ' + R.euroRund(kp.amEnde)) : 'Prognose, Ziele, Muster', '#b9a3f0'],
+      ['data-a="geld" data-wert="fluss"', '🌊', 'Geldfluss', 'wohin das Gehalt fließt', '#6fa8f0'],
+      ['data-a="steuer"', '🧾', 'Steuer-Check ' + h.slice(0, 4), sc.summe > 0 ? 'Werbungskosten ≈ ' + R.euroRund(sc.summe) : 'Werbungskosten gesammelt', '#e3c76a'],
+      ['data-a="auswertung"', '📊', 'Monate vergleichen', 'Budgets, Orte, Vormonat', '#5fd0bd'],
+      ['data-a="zinseszins"', '📈', 'Zinseszins-Rechner', '', '#8fd6a0']
     ])}<div class="fab-platz"></div>`;
 }
 
@@ -4345,7 +4428,7 @@ const AKTION = {
   'aw-zwei': (el) => { z.aw = Object.assign({}, z.aw, { zwei: el.dataset.wert === '1', offset: 0, tag: null, kat: null }); haptik('tick'); render(); },
   'aw-offset': (el) => { z.aw = Object.assign({}, z.aw, { offset: Math.min(0, z.aw.offset + Number(el.dataset.wert)), tag: null, kat: null }); render(); },
   'aw-tag': (el) => { z.aw = Object.assign({}, z.aw, { tag: el.dataset.wert, kat: null }); haptik('tick'); render(); },
-  'aw-kat': (el) => { z.aw = Object.assign({}, z.aw, { kat: el.dataset.wert }); haptik('tick'); render(); },
+  'aw-kat': (el) => { z.aw = Object.assign({}, z.aw, { kat: z.aw.kat === el.dataset.wert ? null : el.dataset.wert }); haptik('tick'); render(); },
   ausblick: () => oeffne({ art: 'ausblick' }),
   'wg-kat': (el) => { z.weniger = Object.assign({ betrag: 50 }, z.weniger, { kat: el.dataset.wert }); haptik('tick'); renderEbenen(); },
   'wg-betrag': (el) => { z.weniger = Object.assign({ kat: null }, z.weniger, { betrag: Number(el.dataset.wert) }); haptik('tick'); renderEbenen(); },
