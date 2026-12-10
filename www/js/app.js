@@ -11,12 +11,10 @@ import * as C from './csv.js';
 import * as P from './policen.js';
 import * as AW from './auswertung.js';
 
-export const APP_VERSION = 'finanz-v55';
+export const APP_VERSION = 'finanz-v56';
 const NEU_IN_VERSION = [
-  'Neuer Look: Jeder Bereich hat seine eigene Farbe (Heute türkis, Geld rot, Auswertung lila, Versicherung gelb, Konten blau). Kategorien haben jetzt klar unterscheidbare Farben.',
-  'Versicherung ist ein eigener Punkt in der Leiste unten: was du im Monat zahlst, was als Nächstes zu tun ist und alle Verträge als Liste.',
-  'Auswertung in einer Karte: Beträge stehen in den Säulen, darunter eine Legende mit Summen. Tag antippen zeigt die Kategorien, Kategorie antippen klappt die Buchungen auf.',
-  'Konten ruhiger: oben dein Geld gesamt, darunter „Zum Ausgeben“ und „Gespart“ als Liste.'
+  'Behoben: Auf „Monate vergleichen“ waren die Monatsbalken seit v54 platt. Sie sind wieder zu sehen.',
+  'Neuer Look aus v55: Farbe je Bereich, Versicherung als eigener Punkt unten, Auswertung in einer Karte, Konten ruhiger.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false, tab: 'heute', aw: { zwei: false, offset: 0, tag: null, kat: null } };
@@ -1686,7 +1684,7 @@ function ausblickHtml() {
       <div class="aus-raster">${[['In 1 Jahr', wg.betrag * 12, 'einfach gespart'], ['In 5 Jahren', fv(wg.betrag, 5), 'mit Zins · ohne: ' + R.euroRund(wg.betrag * 60)], ['In 10 Jahren', fv(wg.betrag, 10), 'mit Zins · ohne: ' + R.euroRund(wg.betrag * 120)], ['In 30 Jahren', fv(wg.betrag, 30), 'mit Zins · ohne: ' + R.euroRund(wg.betrag * 360)]].map(([t, w, u]) => `<div><small>${t}</small><b class="plus-zahl">${R.euroRund(w)}</b><small>${esc(u)}</small></div>`).join('')}</div>
       <p class="hinweistext">Mit Zins: angelegt mit 6 % im Jahr, nicht garantiert, vor Steuern. Keine Finanzberatung.</p></section>`;
   const zielKarte = zl.length ? `<section class="karte"><div class="label">Deine Ziele</div><div class="aus-ziele">${zl.map((x) => `<div><div><span>${esc(x.name)}</span><span>${x.stand >= x.ziel ? '<span class="plus-zahl">erreicht ✓</span>' : esc(R.euroRund(x.stand)) + ' von ' + esc(R.euroRund(x.ziel))}</span></div>
-      <span class="aw-balken"><span style="width:${Math.max(0, Math.min(100, x.stand / x.ziel * 100)).toFixed(1)}%;background:var(--akzent)"></span></span>
+      <span class="aus-fortschritt"><span style="width:${Math.max(0, Math.min(100, x.stand / x.ziel * 100)).toFixed(1)}%;background:var(--akzent)"></span></span>
       ${x.stand < x.ziel ? `<small>${x.monate ? `mit ${esc(R.euroRund(x.rate))} im Monat erreicht im ${esc(monatText(x.monate))}` : 'ohne feste Rate – Rate festlegen, dann rechnet die App das Datum aus'}</small>` : ''}</div>`).join('')}</div></section>` : '';
   const vmKarte = `<section class="karte"><div class="label">Vermögen in 12 Monaten</div><div class="sp-zahl">≈ ${R.euroRund(vm.in12)}</div>
       <p class="hinweistext">heute ${esc(R.euroRund(vm.jetzt))} · nur Stände und feste Sparraten (${esc(R.euroRund(vm.rate))} im Monat), ohne Kursgewinne</p>

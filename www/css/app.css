@@ -1077,8 +1077,8 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 .aw-summe > div { display: flex; justify-content: space-between; font-size: var(--t-klein); }
 .aw-summe i { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; }
 .aw-summe small { font-size: var(--t-mini); color: var(--gedaempft); }
-.aw-balken { display: block; height: 6px; border-radius: 3px; background: var(--flaeche-2, rgba(255,255,255,.08)); overflow: hidden; margin: 4px 0 2px; }
-.aw-balken > span { display: block; height: 100%; }
+.aus-fortschritt { display: block; height: 6px; border-radius: 3px; background: var(--flaeche-2, rgba(255,255,255,.08)); overflow: hidden; margin: 4px 0 2px; }
+.aus-fortschritt > span { display: block; height: 100%; }
 .aus-karte { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; text-align: left; color: var(--text); font-family: inherit; }
 .aus-karte b { font-size: var(--t-titel-karte); font-weight: 600; }
 .aus-karte small { font-size: var(--t-label); color: var(--gedaempft); }
