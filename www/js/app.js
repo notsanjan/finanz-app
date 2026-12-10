@@ -11,10 +11,10 @@ import * as C from './csv.js';
 import * as P from './policen.js';
 import * as AW from './auswertung.js';
 
-export const APP_VERSION = 'finanz-v56';
+export const APP_VERSION = 'finanz-v57';
 const NEU_IN_VERSION = [
-  'Behoben: Auf „Monate vergleichen“ waren die Monatsbalken seit v54 platt. Sie sind wieder zu sehen.',
-  'Neuer Look aus v55: Farbe je Bereich, Versicherung als eigener Punkt unten, Auswertung in einer Karte, Konten ruhiger.'
+  'Neu unter Auswertung: „Jahr und Monat“. Ein Kreis zeigt, wofür dein Geld im Jahr oder im Monat weggeht, Balken zeigen jeden Monat mit deinem Schnitt. Umschalten zwischen „Alles“ und „Alltag“ (ohne Fixkosten).',
+  '„Meine Regel“: Teile dein Netto auf Töpfe auf (z. B. 30 % Wohnen, 30 % Versicherung, 30 % Sparen, 10 % Notgroschen) und sieh, in welchen Monaten es passt. Unter „Regel einstellen“ legst du Ziele und die Zuordnung fest.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false, tab: 'heute', aw: { zwei: false, offset: 0, tag: null, kat: null } };
@@ -1655,12 +1655,159 @@ function auswertungTab() {
       ${td && td.proKat.some((g) => g.offen) ? '<p class="hinweistext">Gestreift = noch nicht abgebucht. Kategorie antippen zeigt die Buchungen.</p>' : ''}
     </section>
     ${linkListe([
+      ['data-a="jahrmonat"', '🥧', 'Jahr und Monat', 'Kreis, Balken und deine Regel', '#d55181'],
       ['data-a="ausblick"', '🔭', 'Ausblick und Was wäre, wenn', kp ? (kp.amEnde < 0 ? 'Konsum reicht nicht bis ' + kurzTag(kp.naechster) : 'am ' + kurzTag(kp.naechster) + ' bleiben ≈ ' + R.euroRund(kp.amEnde)) : 'Prognose, Ziele, Muster', '#b9a3f0'],
       ['data-a="geld" data-wert="fluss"', '🌊', 'Geldfluss', 'wohin das Gehalt fließt', '#6fa8f0'],
       ['data-a="steuer"', '🧾', 'Steuer-Check ' + h.slice(0, 4), sc.summe > 0 ? 'Werbungskosten ≈ ' + R.euroRund(sc.summe) : 'Werbungskosten gesammelt', '#e3c76a'],
       ['data-a="auswertung"', '📊', 'Monate vergleichen', 'Budgets, Orte, Vormonat', '#5fd0bd'],
       ['data-a="zinseszins"', '📈', 'Zinseszins-Rechner', '', '#8fd6a0']
     ])}<div class="fab-platz"></div>`;
+}
+
+// ---------- v57: Jahr und Monat auf einen Blick, „Meine Regel“ (Wunsch Jan 10.12.2026) ----------
+// Jan: „so habe ich mich im Jahr verhalten und so habe ich mich im Monat verhalten“; Kreis einstellbar, Regel 30·30·30·10 vom Netto
+const JM_FARBEN = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767', '#d6dc6a'];
+const JM_ANDERE = '#8a9592';
+const TOPF_FARBEN = ['#3987e5', '#c98500', '#199e70', '#9085e9', '#d55181', '#e66767', '#0ca30c'];
+function jmZustand() {
+  if (!z.jm) z.jm = { jahr: true, alltag: false, kreis: 'kat', monat: heuteYm() };
+  return z.jm;
+}
+function jmRing(teile, groesse, innen) {
+  const summe = teile.reduce((a, x) => a + Math.max(0, x.b), 0);
+  if (!(summe > 0)) return `background:var(--flaeche-2)`;
+  let a = 0;
+  const st = teile.filter((x) => x.b > 0).map((x) => { const v = a; a += x.b / summe * 360; const ende = Math.max(v, a - (teile.length > 1 ? 0.8 : 0)); return `${x.f} ${v.toFixed(2)}deg ${ende.toFixed(2)}deg, var(--karte) ${ende.toFixed(2)}deg ${a.toFixed(2)}deg`; });
+  return `background:conic-gradient(${st.join(',')})`;
+}
+function jmKreis(aussen, mitte, innen) {
+  return `<div class="jm-kreis" style="${jmRing(aussen)}">${innen ? `<div class="jm-innen" style="${jmRing(innen)}"></div>` : ''}<div class="jm-mitte ${innen ? 'eng' : ''}">${mitte}</div></div>`;
+}
+function jmDaten(jm) {
+  const h = heute();
+  const jahr = Number(jm.monat.slice(0, 4));
+  const monate = AW.jahresMonate(z.daten, jahr, h);
+  const laufend = heuteYm();
+  const proMonat = new Map(monate.map((s) => [s, AW.monatsAusgaben(z.daten, s, h).proKat]));
+  const zaehlt = (x) => !jm.alltag || !x.fix;
+  // Farbe je Kategorie fest fürs ganze Jahr (nach Höhe aller Ausgaben, auch bei „Alltag“ und im Monat gleich);
+  // im Kreis die fünf größten des Zeitraums, der Rest ist „Andere“
+  const alle = new Map(), jahrSumme = new Map();
+  for (const m of proMonat.values()) for (const [id, x] of m) { alle.set(id, (alle.get(id) || 0) + x.betrag); if (zaehlt(x)) jahrSumme.set(id, (jahrSumme.get(id) || 0) + x.betrag); }
+  const farbeVon = new Map([...alle.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, JM_FARBEN.length).map(([id], i) => [id, JM_FARBEN[i]]));
+  const rang = [...jahrSumme.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const gross = rang.slice(0, 5).map(([id]) => ({ id, k: R.kategorie(z.daten, id) || { id, name: 'Ohne Kategorie' }, f: farbeVon.get(id) || JM_ANDERE }));
+  const grossIds = new Set(gross.map((g) => g.id));
+  const gruppen = gross.concat(rang.length > 5 ? [{ id: '__andere', k: { name: `Andere (${rang.length - 5})` }, f: JM_ANDERE }] : []);
+  const gruppeVon = (id) => (grossIds.has(id) ? id : '__andere');
+  const summen = (liste) => { const g = new Map(gruppen.map((x) => [x.id, 0])); const k = new Map();
+    for (const s of liste) for (const [id, x] of proMonat.get(s) || []) if (zaehlt(x)) { g.set(gruppeVon(id), (g.get(gruppeVon(id)) || 0) + x.betrag); k.set(id, (k.get(id) || 0) + x.betrag); }
+    return { g, k, summe: [...k.values()].reduce((a, b) => a + b, 0) }; };
+  const ganze = monate.filter((s) => s < laufend);
+  const schnitt = ganze.length ? summen(ganze).summe / ganze.length : null;
+  const schnittKat = (id) => (ganze.length ? ganze.reduce((a, s) => { const x = (proMonat.get(s) || new Map()).get(id); return a + (x && zaehlt(x) ? x.betrag : 0); }, 0) / ganze.length : null);
+  return { jahr, monate, laufend, proMonat, gruppen, summen, schnitt, schnittKat, ganze, farbeVon };
+}
+function jahrMonatHtml() {
+  const jm = jmZustand();
+  const d = jmDaten(jm);
+  if (!d.monate.length) return seite('Jahr und Monat', '<p class="hinweistext">Für dieses Jahr gibt es noch keine Monate.</p>');
+  if (!d.monate.includes(jm.monat)) jm.monat = d.monate[d.monate.length - 1];
+  const knopf = (aktion, wert, text, an) => `<button data-a="${aktion}" data-wert="${wert}" aria-pressed="${an}">${text}</button>`;
+  const schalter = `<div class="jm-schalter"><div class="umschalter breit">${knopf('jm-ansicht', 'jahr', 'Jahr', jm.jahr)}${knopf('jm-ansicht', 'monat', 'Monat', !jm.jahr)}</div>
+    <div class="umschalter">${knopf('jm-was', 'alles', 'Alles', !jm.alltag)}${knopf('jm-was', 'alltag', 'Alltag', jm.alltag)}</div></div>
+    <div class="umschalter breit">${knopf('jm-kreis', 'kat', 'Nach Kategorie', jm.kreis === 'kat')}${knopf('jm-kreis', 'regel', 'Meine Regel', jm.kreis === 'regel')}</div>`;
+  const welche = jm.jahr ? d.monate : [jm.monat];
+  const ersterStart = (z.daten.einstellungen || {}).startMonat || d.monate[0];
+  const titel = jm.jahr ? String(d.jahr) : `${monatsName(jm.monat)} ${d.jahr}`;
+  const unter = jm.jahr ? `${d.monate.length === 12 ? 'ganzes Jahr' : `${R.MONATE_KURZ[Number(d.monate[0].slice(5)) - 1]} bis ${R.MONATE_KURZ[Number(d.monate[d.monate.length - 1].slice(5)) - 1]}`}${d.monate.includes(d.laufend) ? ' · läuft noch' : ''}` : (jm.monat === d.laufend ? 'läuft noch' : 'ganzer Monat');
+  const zurueck = jm.jahr ? `${d.jahr - 1}-12` >= ersterStart : R.ymPlus(jm.monat, -1) >= ersterStart;
+  const vor = jm.jahr ? `${d.jahr + 1}-01` <= d.laufend : R.ymPlus(jm.monat, 1) <= d.laufend;
+  const kopf = `<div class="jm-kopf"><button class="knopf rund klein-rund" data-a="jm-blatt" data-wert="-1" aria-label="Früher" ${zurueck ? '' : 'disabled'}>${ICON.links}</button><div><b>${esc(titel)}</b><small>${esc(unter)}${jm.kreis === 'kat' ? ' · ' + (jm.alltag ? 'nur Alltag' : 'mit Fixkosten') : ' · außen Ist, innen Ziel'}</small></div><button class="knopf rund klein-rund" data-a="jm-blatt" data-wert="1" aria-label="Später" ${vor ? '' : 'disabled'}>${ICON.rechts}</button></div>`;
+  let karte, mehr = '', blick = [];
+  if (jm.kreis === 'regel') {
+    const toepfe = AW.regel(z.daten);
+    const p = AW.regelPruefung(z.daten, welche, heute(), toepfe);
+    const pz = (x) => `${Math.round(x)} %`;
+    const aussen = p.liste.map((x, i) => ({ b: x.betrag, f: TOPF_FARBEN[i % TOPF_FARBEN.length] })).concat([{ b: p.rest, f: JM_ANDERE }, { b: Math.max(0, p.uebrig), f: 'rgba(255,255,255,.14)' }]);
+    const innen = p.liste.map((x, i) => ({ b: x.topf.ziel || 0, f: TOPF_FARBEN[i % TOPF_FARBEN.length] }));
+    const zeilen = p.liste.map((x, i) => `<div class="jm-leg"><i style="background:${TOPF_FARBEN[i % TOPF_FARBEN.length]}"></i><span>${esc(x.topf.name)}</span><b>${pz(x.anteil)}</b><small class="${x.passt === true ? 'plus-zahl' : x.passt === false ? 'minus-zahl' : 'gedaempft'}">${x.leer ? 'leer' : x.topf.ziel == null ? '–' : (x.passt ? '✓ ' : '✗ ') + x.topf.ziel}</small></div>`).join('')
+      + (p.rest > 0 ? `<div class="jm-leg"><i style="background:${JM_ANDERE}"></i><span>Ohne Topf</span><b>${pz(p.restAnteil)}</b><small></small></div>` : '')
+      + `<div class="jm-leg"><i style="background:rgba(255,255,255,.25)"></i><span>${p.uebrig >= 0 ? 'Übrig' : 'Fehlt'}</span><b class="${p.uebrig < 0 ? 'minus-zahl' : ''}">${pz(Math.abs(p.uebrigAnteil))}</b><small></small></div>`;
+    karte = `<section class="karte jm-karte">${kopf}<div class="jm-oben">${jmKreis(aussen, `<small>Netto</small><b>${R.euroRund(p.netto)}</b>`, innen)}<div class="jm-legende">${zeilen}</div></div></section>`;
+    if (jm.jahr) {
+      const raster = p.liste.map((x, i) => ({ x, i })).filter((o) => o.x.topf.ziel != null && !o.x.leer).map(({ x, i }) => `<span class="jm-rname"><i style="background:${TOPF_FARBEN[i % TOPF_FARBEN.length]}"></i>${esc(x.topf.name)}</span>`
+        + d.monate.map((s) => { if (s === d.laufend) return '<span class="jm-zelle laeuft">·</span>'; const q = AW.regelPruefung(z.daten, [s], heute(), [x.topf]).liste[0]; return `<span class="jm-zelle ${q.passt ? 'ja' : 'nein'}" title="${Math.round(q.anteil)} %">${q.passt ? '✓' : '✗'}</span>`; }).join('')).join('');
+      mehr += raster ? `<section class="karte"><b class="jm-titel">In welchen Monaten passt es?</b><div class="jm-raster" style="grid-template-columns:minmax(80px,1.4fr) repeat(${d.monate.length},minmax(0,1fr))"><span></span>${d.monate.map((s) => `<span class="jm-mkopf">${R.MONATE_KURZ[Number(s.slice(5)) - 1].slice(0, 3)}</span>`).join('')}${raster}</div>
+        <p class="hinweistext">✓ passt, ✗ daneben, ± ${AW.SPIELRAUM} Prozentpunkte Spielraum. „Höchstens“-Töpfe dürfen nicht drüber, „mindestens“-Töpfe nicht drunter. Laufender Monat ohne Wertung.</p></section>` : '';
+    }
+    const daneben = p.liste.filter((x) => x.passt === false);
+    blick = [`Vom Netto (${R.euroRund(p.netto)}) ${p.uebrig >= 0 ? `bleiben ${pz(p.uebrigAnteil)} übrig` : `fehlen ${R.euroRund(-p.uebrig)}`}.`]
+      .concat(daneben.length ? daneben.slice(0, 3).map((x) => `${x.topf.name}: ${pz(x.anteil)} statt ${x.topf.art === 'min' ? 'mindestens' : 'höchstens'} ${x.topf.ziel} %.`) : p.liste.some((x) => x.passt) ? ['Alle Töpfe mit Ziel passen ✓'] : [])
+      .concat(p.liste.filter((x) => x.leer).map((x) => `„${x.topf.name}“ ist noch leer: unter „Regel einstellen“ ein Konto oder eine Kategorie zuordnen.`));
+    mehr += `<button class="knopf rahmen" data-a="regel">⚙ Regel einstellen</button>`;
+  } else {
+    const s = d.summen(welche);
+    const teile = d.gruppen.map((g) => ({ g, b: s.g.get(g.id) || 0 })).filter((x) => x.b > 0).sort((a, b) => (a.g.id === '__andere') - (b.g.id === '__andere') || b.b - a.b);
+    const ges = s.summe || 1;
+    const mitte = `<small>${jm.jahr ? 'im Jahr' : 'im Monat'}</small><b class="minus-zahl">${R.euroRund(s.summe)}</b><small>${jm.jahr ? (d.schnitt != null ? 'Ø ' + R.euroRund(d.schnitt) + ' im Monat' : '') : d.schnitt != null ? (s.summe > d.schnitt ? '▲ ' : '▼ ') + R.euroRund(Math.abs(s.summe - d.schnitt)) + ' zum Ø' : ''}</small>`;
+    const leg = teile.map((x) => `<div class="jm-leg"><i style="background:${x.g.f}"></i><span>${esc(x.g.k.name)}</span><b>${Math.round(x.b / ges * 100)} %</b></div>`).join('');
+    karte = `<section class="karte jm-karte">${kopf}<div class="jm-oben">${jmKreis(teile.map((x) => ({ b: x.b, f: x.g.f })), mitte)}<div class="jm-legende">${leg || '<p class="hinweistext">Nichts ausgegeben.</p>'}</div></div></section>`;
+    if (jm.jahr) {
+      const max = Math.max(1, ...d.monate.map((m) => d.summen([m]).summe));
+      const H = 150;
+      const saeulen = d.monate.map((m) => { const q = d.summen([m]); return `<button class="jm-saeule ${m === d.laufend ? 'laeuft' : ''}" data-a="jm-monat" data-wert="${m}" aria-label="${esc(monatsName(m))}: ${esc(R.euroRund(q.summe))}">${[...d.gruppen].reverse().map((g) => { const b = q.g.get(g.id) || 0; return b > 0 ? `<span style="height:${Math.max(2, b / max * H).toFixed(1)}px;background:${g.f}"></span>` : ''; }).join('')}</button>`; }).join('');
+      mehr += `<section class="karte"><div class="jm-zeile"><b class="jm-titel">Jeder Monat</b>${d.schnitt != null ? '<small class="klein">Strich = dein Schnitt</small>' : ''}</div>
+        <div class="jm-balken">${d.schnitt != null ? `<div class="jm-schnitt" style="bottom:${(d.schnitt / max * H).toFixed(1)}px"></div>` : ''}${saeulen}</div>
+        <div class="jm-mlabel">${d.monate.map((m) => `<span>${R.MONATE_KURZ[Number(m.slice(5)) - 1].slice(0, 1)}</span>`).join('')}</div>
+        <p class="hinweistext">Monat antippen zeigt ihn als Kreis.${d.monate.includes(d.laufend) ? ' Blass = läuft noch.' : ''}</p></section>`;
+    }
+    const kats = [...s.k.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    const farbe = (id) => d.farbeVon.get(id) || JM_ANDERE;
+    mehr += `<div class="gruppen-kopf">${jm.jahr ? 'Nach Kategorie im Jahr' : 'Nach Kategorie · Vergleich mit deinem Schnitt'}</div><section class="karte zl-liste">${kats.map(([id, b]) => {
+      const k = R.kategorie(z.daten, id) || { name: 'Ohne Kategorie' }, o = d.schnittKat(id);
+      let vgl = '', kl = '';
+      if (jm.jahr) vgl = o != null ? `Ø ${R.euroRund(o)} im Monat` : '';
+      else if (o != null) { const df = b - o; vgl = Math.abs(df) < 5 ? 'wie sonst' : `${R.euroRund(Math.abs(df))} ${df > 0 ? 'mehr' : 'weniger'} als sonst`; kl = Math.abs(df) < 5 ? '' : df > 0 ? 'minus-zahl' : 'plus-zahl'; }
+      return `<div class="zl jm-kat"><span class="jm-punkt" style="background:${farbe(id)}"></span><span class="zl-t"><span class="zl-n">${esc(k.name)}</span>${vgl ? `<small class="${kl}">${esc(vgl)}</small>` : ''}</span><span class="zl-w"><b>${R.euroRund(b)}</b><small>${Math.round(b / ges * 100)} %</small></span></div>`;
+    }).join('') || '<p class="hinweistext" style="padding:12px 0">Nichts ausgegeben.</p>'}</section>`;
+    const top = kats[0];
+    if (jm.jahr) {
+      const ganze = d.ganze.map((m) => ({ m, b: d.summen([m]).summe })).sort((a, b) => b.b - a.b);
+      if (ganze.length) blick.push(`Am teuersten war der ${monatsName(ganze[0].m)}: ${R.euroRund(ganze[0].b)}.`);
+      if (top) blick.push(`Am meisten geht für ${(R.kategorie(z.daten, top[0]) || { name: '?' }).name} weg: ${Math.round(top[1] / ges * 100)} % von allem.`);
+    } else {
+      if (d.schnitt != null) blick.push(`${monatsName(jm.monat)}: ${R.euroRund(s.summe)}, ${R.euroRund(Math.abs(s.summe - d.schnitt))} ${s.summe > d.schnitt ? 'mehr' : 'weniger'} als dein Schnitt${jm.monat === d.laufend ? ' (Monat läuft noch)' : ''}.`);
+      const df = kats.map(([id, b]) => ({ id, df: b - (d.schnittKat(id) || 0) })).filter((x) => d.schnittKat(x.id) != null).sort((a, b) => b.df - a.df);
+      if (df.length && df[0].df >= 5) blick.push(`Mehr als sonst: ${R.kategorie(z.daten, df[0].id).name} (+ ${R.euroRund(df[0].df)}).`);
+    }
+  }
+  const blickHtml = blick.length ? `<section class="karte jm-blick"><div class="label">Auf einen Blick</div>${blick.map((x) => `<p>${esc(x)}</p>`).join('')}</section>` : '';
+  return seite('Jahr und Monat', `<div class="jm" style="--bereich:#b9a3f0">${schalter}${karte}${blickHtml}${mehr}${jm.kreis === 'regel' ? '<p class="hinweistext">Anteile vom Netto des Zeitraums. Ausgaben = Buchungen und abgebuchte Fixkosten, Sparen = Überträge auf die zugeordneten Konten. Anhalt, keine Finanzberatung.</p>' : ''}</div>`);
+}
+
+// Fenster „Regel einstellen“
+function regelHtml(eb) {
+  const e = eb.entwurf;
+  const kats = z.daten.kategorien.filter((k) => k.art === 'fix' || k.art === 'budget');
+  const konten = (z.daten.sparraten || []).filter((sp) => R.kontoArt(sp) === 'sparen');
+  const wo = (typ, id) => e.findIndex((t) => (typ === 'kat' ? t.kats : t.konten).includes(id));
+  const summe = e.reduce((a, t) => a + (t.ziel || 0), 0);
+  const toepfe = e.map((t, i) => {
+    const auf = eb.offen === i;
+    const chips = (typ, l) => l.map((x) => { const w = wo(typ, x.id); return `<button class="chip ${w >= 0 && w !== i ? 'woanders' : ''}" data-a="rg-zu" data-i="${i}" data-typ="${typ}" data-wert="${esc(x.id)}" aria-pressed="${w === i}">${esc(x.name)}${w >= 0 && w !== i ? ` <small>· ${esc(e[w].name)}</small>` : ''}</button>`; }).join('');
+    return `<div class="rg-topf"><div class="rg-kopf"><i style="background:${TOPF_FARBEN[i % TOPF_FARBEN.length]}"></i><b>${esc(t.name)}</b>
+        <button class="knopf rund klein-rund" data-a="rg-ziel" data-i="${i}" data-wert="-5" aria-label="weniger">−</button><span class="rg-wert">${t.ziel == null ? '–' : t.ziel + ' %'}</span><button class="knopf rund klein-rund" data-a="rg-ziel" data-i="${i}" data-wert="5" aria-label="mehr">+</button></div>
+      <div class="rg-unter"><div class="umschalter klein-u">${['max', 'min'].map((a) => `<button data-a="rg-art" data-i="${i}" data-wert="${a}" aria-pressed="${t.art === a}">${a === 'max' ? 'höchstens' : 'mindestens'}</button>`).join('')}</div>
+        <button class="link-knopf" data-a="rg-offen" data-i="${i}">${t.kats.length + t.konten.length} zugeordnet ${auf ? '▴' : '▾'}</button></div>
+      ${auf ? `<div class="rg-zu"><small class="klein">Kategorien</small><div class="chips">${chips('kat', kats)}</div>${konten.length ? `<small class="klein">Überträge auf Konten</small><div class="chips">${chips('konto', konten)}</div>` : ''}</div>` : ''}</div>`;
+  }).join('');
+  return sheet(`<h2>Regel einstellen</h2>
+    <p class="hinweistext">Anteile vom Netto. „–“ = ohne Ziel, nur zum Ansehen. Was nirgends zugeordnet ist, steht als „Ohne Topf“ im Kreis.</p>
+    <div class="chips"><button class="chip" data-a="rg-vorlage" data-wert="jan">30 · 30 · 30 · 10</button><button class="chip" data-a="rg-vorlage" data-wert="503020">50 · 30 · 20</button></div>
+    ${toepfe}
+    <p class="hinweistext ${summe === 100 ? '' : 'warn-text'}">Ziele zusammen: ${summe} %${summe === 100 ? ' ✓' : ' (gedacht sind 100 %)'}</p>
+    <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="rg-speichern">Speichern</button></div>`, 'Regel einstellen');
 }
 
 // ---------- v54: Ausblick ----------
@@ -2791,6 +2938,8 @@ const EBENEN = {
   dienste: (eb) => diensteHtml(eb),
   quellen: (eb) => quellenHtml(eb),
   ausblick: () => ausblickHtml(),
+  jm: () => jahrMonatHtml(),
+  regel: (eb) => regelHtml(eb),
   steuer: () => steuerHtml(),
   'steuer-weg': (eb) => sheet(`<h2>Arbeitsweg</h2>
       <div class="zwei">
@@ -4428,6 +4577,27 @@ const AKTION = {
   'aw-tag': (el) => { z.aw = Object.assign({}, z.aw, { tag: el.dataset.wert, kat: null }); haptik('tick'); render(); },
   'aw-kat': (el) => { z.aw = Object.assign({}, z.aw, { kat: z.aw.kat === el.dataset.wert ? null : el.dataset.wert }); haptik('tick'); render(); },
   ausblick: () => oeffne({ art: 'ausblick' }),
+  jahrmonat: () => { jmZustand(); oeffne({ art: 'jm' }); },
+  'jm-ansicht': (el) => { z.jm.jahr = el.dataset.wert === 'jahr'; haptik('tick'); renderEbenen(); },
+  'jm-was': (el) => { z.jm.alltag = el.dataset.wert === 'alltag'; haptik('tick'); renderEbenen(); },
+  'jm-kreis': (el) => { z.jm.kreis = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'jm-monat': (el) => { z.jm.monat = el.dataset.wert; z.jm.jahr = false; haptik('tick'); renderEbenen(); },
+  'jm-blatt': (el) => { const n = Number(el.dataset.wert), jm = z.jm;
+    if (jm.jahr) { const j = Number(jm.monat.slice(0, 4)) + n; const ziel = `${j}-12` <= heuteYm() ? `${j}-12` : heuteYm(); jm.monat = ziel; }
+    else jm.monat = R.ymPlus(jm.monat, n);
+    haptik('tick'); renderEbenen(); },
+  regel: () => oeffne({ art: 'regel', offen: null, entwurf: JSON.parse(JSON.stringify(AW.regel(z.daten))) }),
+  'rg-vorlage': (el) => { const eb = oben(); eb.entwurf = AW.regelVorlage(z.daten, el.dataset.wert); eb.offen = null; haptik('tick'); renderEbenen(); },
+  'rg-ziel': (el) => { const t = oben().entwurf[Number(el.dataset.i)], n = Number(el.dataset.wert);
+    t.ziel = t.ziel == null ? (n > 0 ? 0 : null) : n < 0 && t.ziel === 0 ? null : Math.max(0, Math.min(100, t.ziel + n)); haptik('tick'); renderEbenen(); },
+  'rg-art': (el) => { oben().entwurf[Number(el.dataset.i)].art = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'rg-offen': (el) => { const eb = oben(), i = Number(el.dataset.i); eb.offen = eb.offen === i ? null : i; renderEbenen(); },
+  'rg-zu': (el) => { const e = oben().entwurf, i = Number(el.dataset.i), feld = el.dataset.typ === 'kat' ? 'kats' : 'konten', id = el.dataset.wert;
+    const war = e[i][feld].includes(id);
+    e.forEach((t) => { t[feld] = t[feld].filter((x) => x !== id); });
+    if (!war) e[i][feld].push(id);
+    haptik('tick'); renderEbenen(); },
+  'rg-speichern': async () => { const e = oben().entwurf; z.ebenen.pop(); await aendern((d) => { d.einstellungen.regel = { toepfe: e }; }, { text: 'Regel gespeichert' }); },
   'wg-kat': (el) => { z.weniger = Object.assign({ betrag: 50 }, z.weniger, { kat: el.dataset.wert }); haptik('tick'); renderEbenen(); },
   'wg-betrag': (el) => { z.weniger = Object.assign({ kat: null }, z.weniger, { betrag: Number(el.dataset.wert) }); haptik('tick'); renderEbenen(); },
   steuer: () => oeffne({ art: 'steuer' }),

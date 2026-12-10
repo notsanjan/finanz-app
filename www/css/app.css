@@ -1204,3 +1204,58 @@ button.zl:active { background: var(--flaeche-1); }
 .aw-buchung b { font-weight: 500; white-space: nowrap; }
 .aw-offen { color: var(--hinweis); }
 @media (max-width: 380px) { .nav-tab { font-size: 10px; } .nav-tab .nav-name { letter-spacing: -.03em; } .nav-tab .nav-blase { width: 40px; } }
+
+/* ---------- v57: Jahr und Monat, Meine Regel ---------- */
+.jm { display: flex; flex-direction: column; gap: 12px; }
+.jm-schalter { display: flex; gap: 8px; }
+.jm-schalter .umschalter.breit { flex: 1; }
+.jm .umschalter button[aria-pressed="true"], .rg-unter .umschalter button[aria-pressed="true"] { background: color-mix(in srgb, var(--bereich, #b9a3f0) 26%, transparent); color: #fff; }
+.jm-karte { gap: 10px; }
+.jm-kopf { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: center; }
+.jm-kopf b { display: block; font-size: var(--t-text); font-weight: 600; }
+.jm-kopf small { font-size: var(--t-mini); color: var(--gedaempft); }
+.jm-oben { display: flex; align-items: center; gap: 12px; }
+.jm-kreis { position: relative; flex: none; width: 136px; height: 136px; border-radius: 50%; }
+.jm-innen { position: absolute; inset: 18px; border-radius: 50%; opacity: .8; }
+.jm-mitte { position: absolute; inset: 22px; border-radius: 50%; background: var(--karte); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px; }
+.jm-mitte.eng { inset: 36px; }
+.jm-mitte b { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.jm-mitte.eng b { font-size: 15px; }
+.jm-mitte small { font-size: 11px; color: var(--gedaempft); line-height: 1.2; }
+.jm-legende { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.jm-leg { display: flex; align-items: center; gap: 6px; font-size: var(--t-mini); }
+.jm-leg i, .jm-rname i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.jm-leg span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gedaempft); }
+.jm-leg b { font-weight: 600; }
+.jm-leg small { width: 38px; text-align: right; font-size: var(--t-mini); }
+.jm-titel { font-size: var(--t-text); font-weight: 600; }
+.jm-zeile { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.jm-balken { position: relative; height: 158px; display: flex; align-items: flex-end; gap: 5px; margin-top: 6px; }
+.jm-saeule { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; padding: 0; border: 0; background: transparent; }
+.jm-saeule span { display: block; border-radius: 3px; }
+.jm-saeule.laeuft { opacity: .5; }
+.jm-schnitt { position: absolute; left: 0; right: 0; border-top: 2px dashed rgba(238, 242, 240, .55); pointer-events: none; z-index: 1; }
+.jm-mlabel { display: flex; gap: 5px; }
+.jm-mlabel span { flex: 1; text-align: center; font-size: var(--t-mini); color: var(--gedaempft); }
+.jm-punkt { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.jm-kat { min-height: 54px; }
+.jm-blick { background: color-mix(in srgb, var(--bereich, #b9a3f0) 8%, var(--karte)); border-color: color-mix(in srgb, var(--bereich, #b9a3f0) 32%, transparent); gap: 6px; }
+.jm-blick .label { color: var(--bereich, #b9a3f0); font-weight: 600; }
+.jm-blick p { margin: 0; font-size: var(--t-klein); line-height: 1.4; }
+.jm-raster { display: grid; gap: 3px; margin-top: 10px; align-items: center; font-size: var(--t-mini); }
+.jm-mkopf { text-align: center; color: var(--gedaempft); }
+.jm-rname { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--gedaempft); }
+.jm-zelle { text-align: center; border-radius: 4px; padding: 4px 0; font-weight: 700; }
+.jm-zelle.ja { color: var(--plus); background: rgba(143, 214, 160, .12); }
+.jm-zelle.nein { color: var(--minus); background: rgba(239, 154, 143, .12); }
+.jm-zelle.laeuft { color: var(--gedaempft); }
+.rg-topf { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--flaeche-2); }
+.rg-kopf { display: flex; align-items: center; gap: 8px; }
+.rg-kopf i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.rg-kopf b { flex: 1; min-width: 0; font-weight: 500; }
+.rg-wert { width: 48px; text-align: center; font-weight: 600; }
+.rg-kopf .knopf.rund.klein-rund { border: 1px solid var(--rand-mittel); font-size: 18px; }
+.rg-unter { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rg-zu { display: flex; flex-direction: column; gap: 6px; }
+.chip.woanders { opacity: .55; }
+.chip small { font-size: var(--t-mini); color: var(--gedaempft); }

@@ -184,3 +184,76 @@ export function steuerCheck(daten, jahr) {
   const riesterJahr = r2(riester.reduce((a, f) => a + R.monatsAnteil(f, jahr + '-06') * 12, 0));
   return { jahr, posten, summe, pauschbetrag: STEUER.pauschbetrag, ueber: r2(summe - STEUER.pauschbetrag), riester: riesterJahr, km, tage, dienste };
 }
+
+// ---------- v57: Jahr und Monat auf einen Blick, „Meine Regel“ (Wunsch Jan 10.12.2026) ----------
+// Ausgaben eines Monats je Kategorie: Buchungen plus abgebuchte Fixkosten (wie die Seite „Ausgaben“)
+export function monatsAusgaben(daten, s, heute) {
+  const bisHeute = s < R.periode(heute) ? '9999' : heute;
+  const r = R.monatsRechnung(daten, s, { vorbei: s < R.periode(heute) });
+  const m = new Map();
+  const dazu = (id, b, fix) => { const x = m.get(id) || { betrag: 0, fix }; x.betrag = r2(x.betrag + b); m.set(id, x); };
+  for (const b of R.buchungenIm(daten, s)) if (betragVon(b) > 0) dazu(b.kategorieId, betragVon(b), false);
+  for (const g of r.gruppen.filter((x) => x.art === 'fix')) for (const p of g.posten.filter((x) => x.zaehlt && x.betrag > 0)) {
+    if (R.abbuchungIm(p.fixkosten, s).gebucht > bisHeute) continue;
+    dazu(g.kategorie.id, p.betrag, true);
+  }
+  return { r, proKat: m };
+}
+
+// Monate eines Jahres, die die App kennt (ab Startmonat, höchstens bis zum laufenden Monat)
+export function jahresMonate(daten, jahr, heute) {
+  const start = (daten.einstellungen || {}).startMonat || `${jahr}-01`, jetzt = R.periode(heute);
+  const l = [];
+  for (let m = 1; m <= 12; m++) { const s = `${jahr}-${String(m).padStart(2, '0')}`; if (s >= start && s <= jetzt) l.push(s); }
+  return l;
+}
+
+// Töpfe der Regel. Jeder Topf: { id, name, ziel (Prozent vom Netto oder null), art: 'max' | 'min', kats: [Kategorie-Ids], konten: [Konto-Ids] }
+const passtName = (re) => (x) => re.test(`${x.id} ${x.name || ''}`);
+export function regelVorlage(daten, welche = 'jan') {
+  const kats = daten.kategorien || [], fix = kats.filter((k) => k.art === 'fix'), budget = kats.filter((k) => k.art === 'budget');
+  const spar = (daten.sparraten || []).filter((sp) => R.kontoArt(sp) === 'sparen');
+  const ids = (l) => l.map((x) => x.id);
+  if (welche === '503020') return [
+    { id: 'fix', name: 'Fixkosten', ziel: 50, art: 'max', kats: ids(fix), konten: [] },
+    { id: 'wuensche', name: 'Wünsche', ziel: 30, art: 'max', kats: ids(budget), konten: [] },
+    { id: 'sparen', name: 'Sparen', ziel: 20, art: 'min', kats: [], konten: ids(spar) }
+  ];
+  const wohnen = fix.filter(passtName(/wohn|miete|strom|nebenkost|heiz/i));
+  const schutz = fix.filter((k) => !wohnen.includes(k) && passtName(/versicher|vorsorge|schutz|absicher/i)(k));
+  const not = spar.filter(passtName(/notgroschen|tagesgeld|notfall/i));
+  return [
+    { id: 'wohnen', name: 'Wohnen', ziel: 30, art: 'max', kats: ids(wohnen), konten: [] },
+    { id: 'schutz', name: 'Versicherung', ziel: 30, art: 'max', kats: ids(schutz), konten: [] },
+    { id: 'sparen', name: 'Sparen', ziel: 30, art: 'min', kats: [], konten: ids(spar.filter((x) => !not.includes(x))) },
+    { id: 'not', name: 'Notgroschen', ziel: 10, art: 'min', kats: [], konten: ids(not) },
+    { id: 'alltag', name: 'Alltag', ziel: null, art: 'max', kats: ids(budget), konten: [] }
+  ];
+}
+export function regel(daten) {
+  const r = (daten.einstellungen || {}).regel;
+  return r && Array.isArray(r.toepfe) && r.toepfe.length ? r.toepfe : regelVorlage(daten, 'jan');
+}
+export const SPIELRAUM = 3; // Prozentpunkte
+export function topfPasst(t, anteil) {
+  if (t.ziel == null) return null;
+  return t.art === 'min' ? anteil >= t.ziel - SPIELRAUM : anteil <= t.ziel + SPIELRAUM;
+}
+// Ein Monat (oder mehrere zusammen) gegen die Regel
+export function regelPruefung(daten, monate, heute, toepfe = regel(daten)) {
+  let netto = 0; const betrag = toepfe.map(() => 0); let rest = 0;
+  for (const s of monate) {
+    const { r, proKat } = monatsAusgaben(daten, s, heute);
+    netto += r.einkommen;
+    const zugeordnet = new Set();
+    toepfe.forEach((t, i) => {
+      for (const id of t.kats || []) { if (proKat.has(id)) { betrag[i] += proKat.get(id).betrag; zugeordnet.add(id); } }
+      for (const id of t.konten || []) { const k = r.konten.find((x) => x.konto.id === id); if (k) betrag[i] += Math.max(0, k.betrag); }
+    });
+    for (const [id, x] of proKat) if (!zugeordnet.has(id)) rest += x.betrag;
+  }
+  const anteil = (b) => (netto > 0 ? b / netto * 100 : 0);
+  const liste = toepfe.map((t, i) => ({ topf: t, betrag: r2(betrag[i]), anteil: anteil(betrag[i]), leer: !(t.kats || []).length && !(t.konten || []).length, passt: netto > 0 && ((t.kats || []).length || (t.konten || []).length) ? topfPasst(t, anteil(betrag[i])) : null }));
+  const summe = liste.reduce((a, x) => a + x.betrag, 0) + rest;
+  return { netto: r2(netto), liste, rest: r2(rest), restAnteil: anteil(rest), uebrig: r2(netto - summe), uebrigAnteil: anteil(netto - summe) };
+}
