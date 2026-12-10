@@ -9,15 +9,16 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 import * as P from './policen.js';
+import * as AW from './auswertung.js';
 
-export const APP_VERSION = 'finanz-v53';
+export const APP_VERSION = 'finanz-v54';
 const NEU_IN_VERSION = [
-  'Töpfe auf einem Sparkonto: Konto antippen → „Aufteilung“. Lege einen festen Sockel (z. B. Notgroschen) und Töpfe wie Arzt oder Urlaub an. Die App zeigt, was davon noch frei ist.',
-  'Ausgaben aus einem Topf zählen nicht in deine Budgets. Hast du sie vom Girokonto bezahlt, erinnert dich die App, das Geld zurückzuholen.',
-  'Versicherungen: Oben stehen jetzt deine Policen. Antippen zeigt alles Wichtige – für wen, Leistungen, Rechte, Pflichten, Stärken, Schwächen und bis wann du kündigen kannst.'
+  'Unten gibt es jetzt eine Leiste mit fünf Bereichen: Heute, Geld, Eintragen (＋ in der Mitte), Auswertung und Konten. Die Startseite zeigt nur noch das Wichtigste.',
+  'Auswertung: Ausgaben Tag für Tag als Säulen, eine oder zwei Wochen. Säule antippen zeigt den Tag nach Kategorien, Kategorie antippen die einzelnen Buchungen. Gestreift = noch nicht abgebucht.',
+  'Neu: Ausblick (Konsum bis zum nächsten Übertrag, Was wäre wenn, Ziele, Vermögen in 12 Monaten, Muster) und Steuer-Check mit deinen Werbungskosten.'
 ];
 
-const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
+const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false, tab: 'heute', aw: { zwei: false, offset: 0, tag: null, kat: null } };
 const $app = () => document.getElementById('app');
 const $ebene = () => document.getElementById('ebene');
 
@@ -216,8 +217,14 @@ function render() {
   const a = $app();
   if (!a) return;
   if (z.daten) R.monatsBeginn(z.daten); // v43: Monat von Gehalt zu Gehalt
-  a.innerHTML = kopf() + (z.ansicht === 'monat' ? (gfAn() && !z.bearbeiten ? startSeite() : monatAnsicht()) : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht())
-    + (z.bearbeiten ? '' : fabHtml());
+  const tab = z.tab || 'heute';
+  let inhalt;
+  if (tab === 'geld') inhalt = tabKopf('Ein- und Ausgaben') + geldTab();
+  else if (tab === 'auswertung') inhalt = tabKopf('Auswertung') + auswertungTab();
+  else if (tab === 'konten') inhalt = tabKopf('Konten und Verträge') + kontenTab();
+  else inhalt = kopf() + (z.ansicht === 'monat' ? (gfAn() && !z.bearbeiten ? startSeite() : monatAnsicht()) : z.ansicht === 'jahr' ? jahrAnsicht() : verlaufAnsicht());
+  // v54: Leiste unten statt ＋ rechts (Wunsch Jan: „unten ein paar Icons … alles auf der Startseite ist zu viel“)
+  a.innerHTML = inhalt + (z.bearbeiten ? '' : navLeiste());
   renderEbenen();
 }
 
@@ -828,15 +835,15 @@ function startSeite() {
     <div class="sp-zahl ${sp.wert < 0 ? 'minus-zahl' : ''}">${sp.wert < 0 ? '− ' : ''}${R.euroRund(Math.abs(sp.wert))}</div>
     <p class="hinweistext">${sp.text}</p>
     ${sp.mitKonto ? '' : '<button class="knopf klein akzent" data-a="kontostand">🏦 Kontostand eintragen</button>'}
-    ${wasWennHtml()}</section>`;
-  return t.nav + gf + vk + konsumKarte() + spKarte + gesamtKarte() + geldKnoepfe() + abbuchungenKarte() + sicherungKarte()
-    + `<button class="knopf leise einstellungen-knopf" data-a="bereich" data-wert="einstellungen">Einstellungen und Werkzeuge</button><div class="fab-platz"></div>`;
+    <button class="link-knopf" data-a="ausblick">Was wäre, wenn … und Ausblick ›</button></section>`;
+  // v54: „Was wäre, wenn“ → Ausblick, „Dein Geld gesamt“ → Konten, Einnahmen/Ausgaben → Reiter „Geld“
+  return t.nav + gf + vk + konsumKarte() + spKarte + abbuchungenKarte() + sicherungKarte() + `<div class="fab-platz"></div>`;
 }
 function geldKnoepfe() {
   return `<div class="geld-knoepfe"><button class="knopf" data-a="geld" data-wert="ein"><span class="plus-zahl">Einnahmen</span></button><button class="knopf" data-a="geld" data-wert="aus"><span class="minus-zahl">Ausgaben</span></button><button class="knopf" data-a="geld" data-wert="fluss">Geldfluss</button></div>`;
 }
 // ---------- v48: Seite „Einnahmen · Ausgaben · Geldfluss“ ----------
-function geldSeite() {
+function geldSeite(ohneFab) {
   const tab = z.geldTab || 'aus', s = z.monat;
   const reiter = `<nav class="umschalter breit geld-reiter" aria-label="Ansicht">${[['ein', 'Einnahmen'], ['aus', 'Ausgaben'], ['fluss', 'Geldfluss']].map(([id, t]) => `<button data-a="geld-tab" data-wert="${id}" aria-pressed="${tab === id}">${t}</button>`).join('')}</nav>
     <p class="hinweistext">${esc(monatsName(s))} ${R.ymTeile(s).jahr}</p>`;
@@ -844,7 +851,7 @@ function geldSeite() {
   if (tab === 'ein') inhalt = einnahmenTab(s);
   else if (tab === 'fluss') inhalt = geldflussHtml(s) + `<button class="knopf" data-a="gf-mitte">Rechnung des Monats</button>`;
   else inhalt = ausgabenTab(s);
-  return reiter + inhalt + '<div class="fab-platz"></div>' + fabHtml(tab === 'ein' ? 'einnahmen' : '');
+  return reiter + inhalt + '<div class="fab-platz"></div>' + (ohneFab ? '' : fabHtml(tab === 'ein' ? 'einnahmen' : ''));
 }
 function einnahmenTab(s) {
   const r = R.monatsRechnung(z.daten, s, { vorbei: s < heuteYm() });
@@ -1476,6 +1483,168 @@ function ebeneHtml(eb, i) {
   if (!f) return '';
   // spätere Ebenen liegen immer über früheren
   return f(eb, i).replace(/class="(seite|schleier)"/, (m) => `${m} style="z-index:${20 + i * 2}"`);
+}
+
+// ---------- v54: Leiste unten und Reiter ----------
+const NAV_ICON = {
+  heute: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
+  geld: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  auswertung: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
+  konten: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>'
+};
+function navLeiste() {
+  const tab = z.tab || 'heute';
+  const t = (id, name) => `<button class="nav-tab" data-a="tab" data-wert="${id}" aria-current="${tab === id ? 'page' : 'false'}"><span class="nav-blase">${NAV_ICON[id]}</span><span>${name}</span></button>`;
+  return `<nav class="nav-leiste" aria-label="Bereiche">${t('heute', 'Heute')}${t('geld', 'Geld')}<button class="nav-plus" data-a="eintragen" aria-label="Ausgabe, Einnahme, Übertrag oder Abo eintragen">${FAB_ICON}</button>${t('auswertung', 'Auswertung')}${t('konten', 'Konten')}</nav>`;
+}
+function tabKopf(titel) {
+  return `<header class="kopf tab-kopf"><h1 class="seitentitel">${esc(titel)}</h1><button class="knopf rund leise" data-a="bereich" data-wert="einstellungen" aria-label="Einstellungen und Sicherung">${KACHEL_ICON.zahnrad}</button></header>`;
+}
+function linkListe(eintraege) {
+  return `<section class="karte liste">${eintraege.map(([attr, icon, name, unter]) => `<button class="posten" ${attr}><span class="t"><span class="n">${icon} ${esc(name)}</span>${unter ? `<small>${esc(unter)}</small>` : ''}</span>${PFEIL}</button>`).join('')}</section>`;
+}
+function geldTab() {
+  return geldSeite(true) + linkListe([
+    ['data-a="bereich" data-wert="fixkosten"', '📋', 'Fixkosten', 'alle Verträge und Abbuchungen'],
+    ['data-a="bereich" data-wert="abos"', '↻', 'Abos', ''],
+    ['data-a="bereich" data-wert="geplant"', '🗓️', 'Geplante Ausgaben', ''],
+    ['data-a="tab-verlauf"', '🧾', 'Verlauf', 'alle Buchungen mit Suche']
+  ]) + '<div class="fab-platz"></div>';
+}
+function kontenTab() {
+  const t = monatTeile(heuteYm());
+  return gesamtKarte() + eingangKarte() + (t.konten || '<div class="leerzustand">Noch kein Konto eingerichtet.</div>')
+    + `<div class="zwei"><button class="knopf akzent" data-a="sparkonto">${ICON.plus} Konto anlegen</button>${t.rk ? '' : '<button class="knopf" data-a="ruecklage">Rücklagenkonto</button>'}</div>`
+    + (P.policenListeHtml(z.daten, heute(), POLICE_H) || '')
+    + linkListe([
+      ['data-a="bereich" data-wert="versicherungen"', '🛡️', 'Versicherungen', 'alle Verträge, Leistungen, Kündigung'],
+      ['data-a="bereich" data-wert="schulden"', '💸', 'Schulden', ''],
+      ['data-a="bereich" data-wert="konsum"', '🛒', 'Konsum und Budgets', '']
+    ]) + '<div class="fab-platz"></div>';
+}
+
+// ---------- v54: Auswertung Tag für Tag ----------
+function awFarbe(k) {
+  if (k && k.farbe) return k.farbe;
+  if (k && k.art === 'budget') return budgetFarbe(k);
+  const i = z.daten.kategorien.findIndex((x) => x.id === (k && k.id));
+  return i < 0 ? '#a0aba8' : FARBEN[i % FARBEN.length];
+}
+function auswertungTab() {
+  const h = heute(), aw = z.aw;
+  const zr = AW.zeitraum(h, aw.zwei, aw.offset);
+  const tage = AW.tageDaten(z.daten, zr.tage, h);
+  const tag = aw.tag && zr.tage.includes(aw.tag) ? aw.tag : (zr.tage.includes(h) ? h : zr.tage[zr.tage.length - 1]);
+  const td = tage.find((x) => x.datum === tag);
+  const max = Math.max(20, ...tage.map((x) => x.summe));
+  const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const tagName = (d) => { const x = new Date(d + 'T12:00:00'); return `${WT[x.getDay()]} ${x.getDate()}.${x.getMonth() + 1}.`; };
+  const streifen = (f) => `repeating-linear-gradient(135deg,${f} 0 5px,${f}99 5px 9px)`;
+  const saeulen = tage.map((x) => {
+    const segs = x.proKat.map((g) => `<span style="height:${Math.max(3, g.summe / max * 150).toFixed(1)}px;background:${g.offen ? streifen(awFarbe(g.kategorie)) : awFarbe(g.kategorie)}"></span>`).join('');
+    return `<button class="aw-tag ${x.datum === tag ? 'an' : ''} ${x.zukunft ? 'zukunft' : ''}" data-a="aw-tag" data-wert="${x.datum}" aria-label="${esc(tagName(x.datum))}: ${esc(R.euro(x.summe))}" aria-pressed="${x.datum === tag}">${!aw.zwei && x.summe ? `<small>${Math.round(x.summe)}</small>` : ''}${segs}</button>`;
+  }).join('');
+  const labels = tage.map((x) => `<span class="${x.datum === tag ? 'an' : ''}">${aw.zwei ? Number(x.datum.slice(8)) : esc(tagName(x.datum).replace(/\.\d+\.$/, '.'))}</span>`).join('');
+  const ks = AW.kategorieSummen(z.daten, zr);
+  const vgl = ks.vorher ? (ks.summe >= ks.vorher ? `${R.euro(ks.summe - ks.vorher)} mehr` : `${R.euro(ks.vorher - ks.summe)} weniger`) + ' als davor' : 'davor nichts eingetragen';
+  const sd = new Date(zr.start + 'T12:00:00'), ed = new Date(zr.ende + 'T12:00:00');
+  // Tag im Detail: Kategorien als Säule, daneben die Buchungen der gewählten Kategorie
+  let detail = '<p class="hinweistext">An diesem Tag nichts ausgegeben.</p>';
+  if (td && td.proKat.length) {
+    const kat = td.proKat.find((g) => g.kategorie.id === aw.kat) || td.proKat[0];
+    const hoehe = (b, sum, min) => Math.max(min, b / Math.max(sum, 1) * 240).toFixed(0);
+    const kats = [...td.proKat].reverse().map((g) => `<button class="aw-block ${g === kat ? 'an' : ''}" data-a="aw-kat" data-wert="${esc(g.kategorie.id)}" aria-pressed="${g === kat}" style="height:${hoehe(g.summe, td.summe, 46)}px;background:${g.offen ? streifen(awFarbe(g.kategorie)) : awFarbe(g.kategorie)}"><b>${esc(mitEmoji(g.kategorie) + g.kategorie.name)}</b><span>${esc(R.euro(g.summe))}</span></button>`).join('');
+    const ST = { abgeglichen: '✓ mit Bank abgeglichen', offen: '◌ noch nicht abgebucht', vermutlich: 'abgebucht (vermutlich)' };
+    const bus = kat.buchungen.map((x) => `<button class="aw-block" data-a="buchung" data-id="${esc(x.buchung.id)}" style="height:${hoehe(Number(x.buchung.betrag) || 0, kat.summe, 58)}px;background:${x.status === 'offen' ? streifen(awFarbe(kat.kategorie)) : awFarbe(kat.kategorie)}"><b>${esc(R.euro(x.buchung.betrag))}</b><span>${esc(x.buchung.ort || 'ohne Ort')} · ${esc(x.buchung.zeit.slice(11, 16))}</span><small>${ST[x.status]}</small></button>`).join('');
+    detail = `<div class="aw-zwei"><div><div class="aw-unter">Nach Kategorie</div><div class="aw-spalte">${kats}</div></div><div><div class="aw-unter">${esc(kat.kategorie.name)}: einzelne Buchungen</div><div class="aw-spalte">${bus}</div></div></div>
+      <p class="hinweistext">Gestreift = noch nicht abgebucht. Buchung antippen zum Ändern.</p>`;
+  }
+  const maxK = Math.max(1, ...ks.liste.map((x) => x.summe));
+  const summen = ks.liste.map((x) => `<div class="aw-summe"><div><span><i style="background:${awFarbe(x.kategorie)}"></i>${esc(mitEmoji(x.kategorie) + x.kategorie.name)}</span><b>${x.summe > 0 ? rausZ(x.summe) : '0 €'}</b></div>
+    <span class="aw-balken"><span style="width:${(x.summe / maxK * 100).toFixed(1)}%;background:${awFarbe(x.kategorie)}"></span></span>
+    <small>${x.vorher ? (x.summe > x.vorher ? `${R.euro(x.summe - x.vorher)} mehr als davor` : x.summe < x.vorher ? `${R.euro(x.vorher - x.summe)} weniger als davor` : 'gleich wie davor') : 'davor nichts'}</small></div>`).join('');
+  const kp = AW.konsumPrognose(z.daten, h);
+  return `<div class="umschalter breit zwei-r"><button data-a="aw-zwei" data-wert="0" aria-pressed="${!aw.zwei}">1 Woche</button><button data-a="aw-zwei" data-wert="1" aria-pressed="${aw.zwei}">2 Wochen</button></div>
+    <div class="aw-nav"><button class="knopf rund" data-a="aw-offset" data-wert="-1" aria-label="Früher">${ICON.links}</button>
+      <div><b>${sd.getDate()}.${sd.getMonth() + 1}. – ${ed.getDate()}.${ed.getMonth() + 1}.${ed.getFullYear()}</b><small><span class="minus-zahl">${esc(R.euro(ks.summe))}</span> ausgegeben · ${esc(vgl)}</small></div>
+      <button class="knopf rund" data-a="aw-offset" data-wert="1" aria-label="Später" ${aw.offset >= 0 ? 'disabled' : ''}>${ICON.rechts}</button></div>
+    <section class="karte aw-karte"><div class="aw-kopf"><span class="label">Ausgaben pro Tag</span><small>Säule antippen</small></div>
+      <div class="aw-saeulen ${aw.zwei ? 'zwei' : ''}">${saeulen}</div><div class="aw-labels ${aw.zwei ? 'zwei' : ''}">${labels}</div></section>
+    <section class="karte"><div class="aw-kopf"><span class="label">${esc(tagName(tag))}</span><b class="minus-zahl">${td && td.summe ? '− ' + esc(R.euro(td.summe)) : ''}</b></div>${detail}</section>
+    ${summen ? `<section class="karte"><div class="label">Im Zeitraum nach Kategorie</div><div class="aw-summen">${summen}</div></section>` : ''}
+    ${kp ? `<button class="karte aus-karte" data-a="ausblick"><span class="label">Ausblick</span><b>${kp.amEnde < 0 ? 'Konsum reicht nicht bis ' + esc(kurzTag(kp.naechster)) : 'Am ' + esc(kurzTag(kp.naechster)) + ' bleiben ≈ ' + esc(R.euroRund(kp.amEnde))}</b><small>bei deinem Tempo der letzten 14 Tage · mehr ›</small></button>` : ''}
+    ${linkListe([
+      ['data-a="ausblick"', '🔭', 'Ausblick und Was wäre, wenn', 'Prognose, Ziele, Muster'],
+      ['data-a="geld" data-wert="fluss"', '🌊', 'Geldfluss', 'wohin das Gehalt fließt'],
+      ['data-a="auswertung"', '📊', 'Monate vergleichen', 'Budgets, Orte, Vormonat'],
+      ['data-a="steuer"', '🧾', 'Steuer-Check ' + h.slice(0, 4), 'Werbungskosten gesammelt'],
+      ['data-a="zinseszins"', '📈', 'Zinseszins-Rechner', '']
+    ])}<div class="fab-platz"></div>`;
+}
+
+// ---------- v54: Ausblick ----------
+function ausblickHtml() {
+  const h = heute();
+  const kp = AW.konsumPrognose(z.daten, h);
+  const zl = AW.ziele(z.daten, h);
+  const vm = AW.vermoegen(z.daten, h);
+  const mu = AW.muster(z.daten, h);
+  const wg = z.weniger || { kat: null, betrag: 50 };
+  const kats = z.daten.kategorien.filter((k) => k.art === 'budget').slice(0, 8);
+  const monatText = (m) => { const d = new Date(h + 'T12:00:00'); d.setMonth(d.getMonth() + m); return monatsName(R.ymAus(R.datumText(d))) + ' ' + d.getFullYear(); };
+  const konsum = kp ? `<section class="karte"><div class="label">Konsum bis zum nächsten Übertrag</div>
+      <div class="sp-zahl ${kp.amEnde < 0 ? 'minus-zahl' : ''}">${kp.amEnde < 0 ? '− ' + R.euroRund(-kp.amEnde) : '≈ ' + R.euroRund(kp.amEnde)}</div>
+      <p class="hinweistext">am ${esc(kurzTag(kp.naechster))}, wenn du weiter ≈ ${esc(R.euro(kp.tempo))} am Tag ausgibst (Schnitt der letzten 14 Tage). Heute: ${esc(R.euroRund(kp.stand))}.</p>
+      ${kp.proKat.length ? `<div class="aus-liste">${kp.proKat.map((x) => `<div><span>${esc(mitEmoji(x.kategorie) + x.kategorie.name)}</span>${x.passt ? `<span class="plus-zahl">passt${x.restAmEnde > 0 ? ', ≈ ' + esc(R.euroRund(x.restAmEnde)) + ' Rest' : ''}</span>` : `<span class="minus-zahl">${x.reichtBis <= h ? 'schon aufgebraucht' : 'reicht bis ≈ ' + esc(kurzTag(x.reichtBis))}</span>`}</div>`).join('')}</div>` : ''}</section>` : '';
+  const fv = (b, j) => R.zinseszins({ rate: b, zins: 6, jahre: j }).wert;
+  const weniger = `<section class="karte"><div class="label">Was wäre, wenn ich weniger ausgebe …</div>
+      <div class="chips">${kats.map((k) => `<button class="chip" data-a="wg-kat" data-wert="${esc(k.id)}" aria-pressed="${wg.kat === k.id}">${esc(mitEmoji(k) + k.name)}</button>`).join('')}</div>
+      <div class="chips">${[20, 50, 100, 150].map((b) => `<button class="chip" data-a="wg-betrag" data-wert="${b}" aria-pressed="${wg.betrag === b}">${b} € im Monat</button>`).join('')}</div>
+      <div class="aus-raster">${[['In 1 Jahr', wg.betrag * 12, 'einfach gespart'], ['In 5 Jahren', fv(wg.betrag, 5), 'mit Zins · ohne: ' + R.euroRund(wg.betrag * 60)], ['In 10 Jahren', fv(wg.betrag, 10), 'mit Zins · ohne: ' + R.euroRund(wg.betrag * 120)], ['In 30 Jahren', fv(wg.betrag, 30), 'mit Zins · ohne: ' + R.euroRund(wg.betrag * 360)]].map(([t, w, u]) => `<div><small>${t}</small><b class="plus-zahl">${R.euroRund(w)}</b><small>${esc(u)}</small></div>`).join('')}</div>
+      <p class="hinweistext">Mit Zins: angelegt mit 6 % im Jahr, nicht garantiert, vor Steuern. Keine Finanzberatung.</p></section>`;
+  const zielKarte = zl.length ? `<section class="karte"><div class="label">Deine Ziele</div><div class="aus-ziele">${zl.map((x) => `<div><div><span>${esc(x.name)}</span><span>${x.stand >= x.ziel ? '<span class="plus-zahl">erreicht ✓</span>' : esc(R.euroRund(x.stand)) + ' von ' + esc(R.euroRund(x.ziel))}</span></div>
+      <span class="aw-balken"><span style="width:${Math.max(0, Math.min(100, x.stand / x.ziel * 100)).toFixed(1)}%;background:var(--akzent)"></span></span>
+      ${x.stand < x.ziel ? `<small>${x.monate ? `mit ${esc(R.euroRund(x.rate))} im Monat erreicht im ${esc(monatText(x.monate))}` : 'ohne feste Rate – Rate festlegen, dann rechnet die App das Datum aus'}</small>` : ''}</div>`).join('')}</div></section>` : '';
+  const vmKarte = `<section class="karte"><div class="label">Vermögen in 12 Monaten</div><div class="sp-zahl">≈ ${R.euroRund(vm.in12)}</div>
+      <p class="hinweistext">heute ${esc(R.euroRund(vm.jetzt))} · nur Stände und feste Sparraten (${esc(R.euroRund(vm.rate))} im Monat), ohne Kursgewinne</p>
+      <div class="aus-saeulen">${vm.monate.map((w) => `<span style="height:${Math.max(4, w / Math.max(vm.in12, 1) * 78).toFixed(0)}px"></span>`).join('')}</div></section>`;
+  const muKarte = mu.genug ? `<section class="karte"><div class="label">Muster in deinen Ausgaben</div><div class="aus-muster">
+      ${mu.top && mu.top.schnitt > 0 ? `<p>📅 <b>${esc(mu.top.tag)}s</b> gibst du am meisten aus: im Schnitt ${esc(R.euro(mu.top.schnitt))} (andere Tage: ${esc(R.euro(mu.rest))}).</p>` : ''}
+      <p>✨ <b>${mu.ohne} ${mu.ohne === 1 ? 'Tag' : 'Tage'} ohne Ausgaben</b> diese Woche – in der Woche davor waren es ${mu.ohneVor}.</p>
+      ${mu.ort ? `<p>📍 Am häufigsten: <b>${esc(mu.ort.ort)}</b>, ${mu.ort.anzahl}-mal in 30 Tagen für ${esc(R.euro(mu.ort.summe))} – aufs Jahr ≈ ${esc(R.euroRund(mu.ort.jahr))}.</p>` : ''}
+      <p class="hinweistext">Aus den letzten 90 Tagen.</p></div></section>` : '';
+  return seite('Ausblick', konsum + `<section class="karte spielraum-karte">${wasWennHtml()}</section>` + weniger + zielKarte + vmKarte + muKarte + '<div class="fab-platz"></div>');
+}
+
+// ---------- v54: Steuer-Check ----------
+function steuerHtml() {
+  const jahr = Number(heute().slice(0, 4));
+  const sc = AW.steuerCheck(z.daten, jahr);
+  const anteil = Math.min(100, sc.pauschbetrag / Math.max(sc.summe, sc.pauschbetrag) * 100);
+  const posten = sc.posten.map((p) => `<div class="st-posten"><div><b>${esc(p.name)}</b><small>${esc(p.woher)}</small></div><span class="${p.fehlt ? 'gedaempft' : ''}">${p.fehlt ? '–' : esc(R.euroRund(p.betrag))}</span></div>`).join('');
+  const bildOhneNotiz = z.daten.buchungen.filter((b) => b.zeit.slice(0, 4) === String(jahr) && (z.daten.kategorien.find((k) => k.id === b.kategorieId) || {}).id === 'bildung' && !b.notiz).length;
+  const vergessen = [
+    sc.km ? '' : '🚗 Trag deinen Arbeitsweg ein, dann rechnet die App die Fahrtkosten aus deinen Diensten.',
+    bildOhneNotiz ? `📚 ${bildOhneNotiz} ${bildOhneNotiz === 1 ? 'Buchung' : 'Buchungen'} in „Bildung“ ohne Notiz – beruflich oder privat?` : '',
+    '🏷️ Markiere Ausgaben für den Beruf mit dem Tag #steuer, dann stehen sie hier.'
+  ].filter(Boolean);
+  return seite('Steuer-Check ' + jahr, `<p class="hinweistext">Für die Steuererklärung ${jahr} (Abgabe ${jahr + 1}). Die App sammelt, was sie aus deinen Buchungen, Diensten und Verträgen kennt.</p>
+    <section class="karte"><div class="label">Werbungskosten</div>
+      <div class="st-zahl"><b>${R.euroRund(sc.summe)}</b><span class="${sc.ueber > 0 ? 'plus-zahl' : 'gedaempft'}">${sc.ueber > 0 ? R.euroRund(sc.ueber) + ' über der Pauschale' : R.euroRund(-sc.ueber) + ' unter der Pauschale'}</span></div>
+      <div class="st-balken"><span style="width:${(sc.summe / Math.max(sc.summe, sc.pauschbetrag) * 100).toFixed(1)}%"></span><i style="left:${anteil.toFixed(1)}%"></i></div>
+      <small class="hinweistext">Strich = Arbeitnehmer-Pauschbetrag ${R.euroRund(sc.pauschbetrag)}. Nur was darüber liegt, senkt die Steuer.</small>
+      <div class="st-liste">${posten}</div>
+      <button class="knopf klein" data-a="steuer-weg">✎ Arbeitsweg und Arbeitstage</button>
+      <p class="hinweistext">Fahrtkosten: seit 2026 38 Cent je Kilometer des einfachen Wegs, ab dem ersten Kilometer.</p></section>
+    <section class="karte"><div class="label">Weitere Posten</div><div class="st-liste">
+      <div class="st-posten"><div><b>Riester-Beiträge</b><small>Anlage AV – Beiträge und Zulage bis zum Höchstbetrag</small></div><span>${sc.riester ? esc(R.euroRund(sc.riester)) : '–'}</span></div>
+      <div class="st-posten"><div><b>Honorare als Dozent</b><small>Bis ${R.euroRund(AW.STEUER.uebungsleiter)} im Jahr steuerfrei, wenn die Voraussetzungen der Übungsleiterpauschale erfüllt sind</small></div><span class="st-marke">prüfen</span></div>
+      <div class="st-posten"><div><b>Haftpflicht, Unfall</b><small>Vorsorgeaufwendungen – wirken oft nicht mehr, wenn Kranken- und Pflegebeiträge den Höchstbetrag schon füllen</small></div><span class="st-marke">prüfen</span></div>
+      <div class="st-posten"><div><b>Handwerker, Umzugsfirma</b><small>Steuerermäßigung auf den Anteil der Arbeitskosten – Rechnung aufheben</small></div><span class="st-marke">prüfen</span></div>
+    </div></section>
+    <section class="karte"><div class="label">Vielleicht vergessen?</div><div class="aus-muster">${vergessen.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+      <button class="knopf" data-a="steuer-verlauf">Alle #steuer im Verlauf</button></section>
+    <p class="hinweistext">Anhalt, keine Steuerberatung. Was zählt, entscheidet das Finanzamt; Belege aufheben.</p><div class="fab-platz"></div>`);
 }
 
 // ---------- v53: Töpfe auf einem Sparkonto ----------
@@ -2540,6 +2709,17 @@ const EBENEN = {
   auswertung: (eb) => auswertungHtml(eb),
   dienste: (eb) => diensteHtml(eb),
   quellen: (eb) => quellenHtml(eb),
+  ausblick: () => ausblickHtml(),
+  steuer: () => steuerHtml(),
+  'steuer-weg': (eb) => sheet(`<h2>Arbeitsweg</h2>
+      <div class="zwei">
+        <div class="feld"><label for="sw-km">Einfacher Weg (km)</label><input id="sw-km" class="eingabe" inputmode="decimal" data-feld="km" value="${esc(eb.entwurf.km)}" placeholder="z. B. 18"></div>
+        <div class="feld"><label for="sw-tage">Arbeitstage im Jahr</label><input id="sw-tage" class="eingabe" inputmode="numeric" data-feld="tage" value="${esc(eb.entwurf.tage)}" placeholder="${eb.dienste ? eb.dienste + ' laut Dienstplan' : 'z. B. 150'}"></div>
+      </div>
+      <p class="hinweistext">Leer = Anzahl deiner Dienste aus „Dienste und Gehalt“${eb.dienste ? ` (${eb.dienste} in diesem Jahr)` : ''}.</p>
+      <div class="wahl zwei-sp">${wahlKnopf('sw-konto', '1', 'Kontoführung 16 € ansetzen', !eb.entwurf.kontoAus)}${wahlKnopf('sw-konto', '0', 'nicht ansetzen', !!eb.entwurf.kontoAus)}</div>
+      ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
+      <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="sw-speichern">Speichern</button></div>`, 'Arbeitsweg'),
   police: (eb) => { const p = (z.daten.policen || []).find((x) => x.id === eb.id); return p ? seite(p.name, P.policeHtml(z.daten, p, heute(), POLICE_H)) : ''; },
   topf: (eb) => {
     const e = eb.entwurf;
@@ -3471,9 +3651,9 @@ const AKTION = {
   'zu-monat': (el) => { z.monat = el.dataset.wert; z.ansicht = 'monat'; window.scrollTo(0, 0); render(); },
   bereich: (el) => oeffne({ art: 'bereich', typ: el.dataset.wert }),
   geld: (el) => { z.geldTab = el.dataset.wert || 'aus'; z.geldUnter = 'ausgegeben'; oeffne({ art: 'geld' }); },
-  'geld-tab': (el) => { z.geldTab = el.dataset.wert; haptik('tick'); renderEbenen(); },
-  'geld-unter': (el) => { z.geldUnter = el.dataset.wert; haptik('tick'); renderEbenen(); },
-  'geld-filter': (el) => { z.geldFilter = z.geldFilter === el.dataset.wert ? 'alle' : el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'geld-tab': (el) => { z.geldTab = el.dataset.wert; haptik('tick'); render(); },
+  'geld-unter': (el) => { z.geldUnter = el.dataset.wert; haptik('tick'); render(); },
+  'geld-filter': (el) => { z.geldFilter = z.geldFilter === el.dataset.wert ? 'alle' : el.dataset.wert; haptik('tick'); render(); },
   'ww-betrag': (el) => { const b = Number(el.dataset.wert); const ww = z.wasWenn || { modus: 'einmal' }; z.wasWenn = Object.assign({}, ww, { betrag: ww.betrag === b ? 0 : b }); haptik('tick'); render(); },
   'ww-modus': (el) => { z.wasWenn = Object.assign({ betrag: 0 }, z.wasWenn, { modus: el.dataset.wert }); haptik('tick'); render(); },
   'gesamt-auf': () => { z.gesamtAuf = !z.gesamtAuf; render(); },
@@ -4160,6 +4340,26 @@ const AKTION = {
     if (neuKonsum) zeigeToast(`${e.name.trim()} eingerichtet · ${zugeordnet === 1 ? '1 Kategorie läuft' : zugeordnet + ' Kategorien laufen'} darüber. Ändern: Seite „Konsum“.`);
   },
   police: (el) => oeffne({ art: 'police', id: el.dataset.id }),
+  tab: (el) => { z.tab = el.dataset.wert; z.ebenen = []; z.bearbeiten = false; if (z.tab === 'heute') { z.ansicht = 'monat'; z.monat = heuteYm(); } haptik('tick'); window.scrollTo(0, 0); render(); },
+  'tab-verlauf': () => { z.tab = 'heute'; z.ansicht = 'verlauf'; window.scrollTo(0, 0); render(); },
+  'aw-zwei': (el) => { z.aw = Object.assign({}, z.aw, { zwei: el.dataset.wert === '1', offset: 0, tag: null, kat: null }); haptik('tick'); render(); },
+  'aw-offset': (el) => { z.aw = Object.assign({}, z.aw, { offset: Math.min(0, z.aw.offset + Number(el.dataset.wert)), tag: null, kat: null }); render(); },
+  'aw-tag': (el) => { z.aw = Object.assign({}, z.aw, { tag: el.dataset.wert, kat: null }); haptik('tick'); render(); },
+  'aw-kat': (el) => { z.aw = Object.assign({}, z.aw, { kat: el.dataset.wert }); haptik('tick'); render(); },
+  ausblick: () => oeffne({ art: 'ausblick' }),
+  'wg-kat': (el) => { z.weniger = Object.assign({ betrag: 50 }, z.weniger, { kat: el.dataset.wert }); haptik('tick'); renderEbenen(); },
+  'wg-betrag': (el) => { z.weniger = Object.assign({ kat: null }, z.weniger, { betrag: Number(el.dataset.wert) }); haptik('tick'); renderEbenen(); },
+  steuer: () => oeffne({ art: 'steuer' }),
+  'steuer-weg': () => { const e = (z.daten.einstellungen || {}).steuer || {}; const j = heute().slice(0, 4); oeffne({ art: 'steuer-weg', dienste: (z.daten.dienste || []).filter((x) => String(x.d).slice(0, 4) === j && !x.frei).length, entwurf: { km: e.km ? String(e.km).replace('.', ',') : '', tage: e.tage ? String(e.tage) : '', kontoAus: e.kontoAus === true } }); },
+  'sw-konto': (el) => { oben().entwurf.kontoAus = el.dataset.wert === '0'; haptik('tick'); renderEbenen(); },
+  'sw-speichern': async () => {
+    const eb = oben(); const e = eb.entwurf;
+    const km = String(e.km || '').trim() ? zahl(e.km) : 0, tage = String(e.tage || '').trim() ? Math.round(zahl(e.tage)) : 0;
+    if (isNaN(km) || km < 0 || km > 500 || isNaN(tage) || tage < 0 || tage > 366) { eb.fehler = 'Bitte Kilometer (0–500) und Tage (0–366) eintragen.'; renderEbenen(); return; }
+    z.ebenen.pop();
+    await aendern((d) => { d.einstellungen.steuer = { km, tage, kontoAus: !!e.kontoAus }; }, { text: 'Arbeitsweg gespeichert' });
+  },
+  'steuer-verlauf': () => { z.ebenen = []; z.tab = 'heute'; z.ansicht = 'verlauf'; z.vf = { text: '#steuer', kategorieId: '', monat: '', ort: '', auf: false }; window.scrollTo(0, 0); render(); },
   topf: (el) => {
     const sp = z.daten.sparraten.find((x) => x.id === el.dataset.konto); if (!sp) return;
     const t = (sp.toepfe || []).find((x) => x.id === el.dataset.id);
