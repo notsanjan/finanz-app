@@ -50,3 +50,20 @@ test('v57: Vorlage 50-30-20 und leerer Topf', () => {
   assert.equal(leer.liste[0].passt, null);
   assert.equal(leer.liste[0].leer, true);
 });
+
+test('v57: Regel vom Vermögen – Sockel und Töpfe getrennt, Abstand in beide Richtungen', () => {
+  const d = daten(); R.monatsBeginn(d);
+  d.sparraten = [
+    { id: 'anl', name: 'Anlagekonto', betrag: 0, stand: 40000, standDatum: '2026-12-01', sockel: 10000, toepfe: [{ id: 'w', name: '🏠 Wohnung', stand: 20000 }] },
+    { id: 'dep', name: 'Depot', betrag: 0, stand: 10000, standDatum: '2026-12-01' }
+  ];
+  const h = '2026-12-10';
+  const teile = AW.vermoegenTeile(d, h, h);
+  assert.deepEqual(teile.map((x) => x.id), ['anl:sockel', 'anl:topf:w', 'anl:frei', 'dep']);
+  assert.equal(teile[1].name, 'Anlagekonto · Wohnung');
+  const p = AW.vermoegenPruefung(d, h, h);
+  const a = Object.fromEntries(p.liste.map((x) => [x.topf.id, [Math.round(x.anteil), x.passt]]));
+  assert.equal(p.summe, 50000);
+  assert.deepEqual(a, { wohnen: [40, false], schutz: [0, null], sparen: [40, false], not: [20, false], alltag: [0, null] });
+  assert.equal(AW.vermoegenAb(d), '2026-12-01');
+});

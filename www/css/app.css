@@ -1220,7 +1220,7 @@ button.zl:active { background: var(--flaeche-1); }
 .jm-mitte { position: absolute; inset: 22px; border-radius: 50%; background: var(--karte); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px; }
 .jm-mitte.eng { inset: 36px; }
 .jm-mitte b { font-size: 18px; font-weight: 700; line-height: 1.2; }
-.jm-mitte.eng b { font-size: 15px; }
+.jm-mitte.eng b { font-size: 14px; white-space: nowrap; }
 .jm-mitte small { font-size: 11px; color: var(--gedaempft); line-height: 1.2; }
 .jm-legende { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
 .jm-leg { display: flex; align-items: center; gap: 6px; font-size: var(--t-mini); }

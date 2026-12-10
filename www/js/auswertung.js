@@ -1,6 +1,7 @@
 // v54: Auswertung Tag für Tag, Ausblick und Steuer-Check (Wunsch Jan 10.12.2026, Entwurf „Finanzen – Auswertung, Ausblick, Steuer“)
 // Reine Rechenfunktionen, ohne Oberfläche.
 import * as R from './rechnen.js';
+import * as K from './kontostand.js';
 
 const tagPlus = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return R.datumText(x); };
 const betragVon = (b) => Number(b.betrag) || 0;
@@ -256,4 +257,61 @@ export function regelPruefung(daten, monate, heute, toepfe = regel(daten)) {
   const liste = toepfe.map((t, i) => ({ topf: t, betrag: r2(betrag[i]), anteil: anteil(betrag[i]), leer: !(t.kats || []).length && !(t.konten || []).length, passt: netto > 0 && ((t.kats || []).length || (t.konten || []).length) ? topfPasst(t, anteil(betrag[i])) : null }));
   const summe = liste.reduce((a, x) => a + x.betrag, 0) + rest;
   return { netto: r2(netto), liste, rest: r2(rest), restAnteil: anteil(rest), uebrig: r2(netto - summe), uebrigAnteil: anteil(netto - summe) };
+}
+
+// ---------- v57b: „Meine Regel“ auch vom Vermögen (Jan: „des Gesamtkapitals“) ----------
+// Teile des Vermögens an einem Tag: Girokonto (nur für heute bekannt), Konsumkonto, Rücklage, Sparkonten –
+// Konten mit Sockel/Töpfen werden in Sockel, Töpfe und „frei“ aufgeteilt
+export function vermoegenTeile(daten, d, heute) {
+  const l = [];
+  if (d >= heute) { const v = K.vorschau(daten, heute); if (v) l.push({ id: 'giro', name: v.name || 'Girokonto', betrag: r2(v.heute) }); }
+  if (R.konsumKonto(daten)) l.push({ id: 'konsum', name: R.konsumKonto(daten).name || 'Konsumkonto', betrag: r2(R.konsumStand(daten, d)) });
+  const rk = R.ruecklage(daten);
+  if (rk) l.push({ id: rk.id, name: rk.name || 'Rücklagenkonto', betrag: r2(R.ruecklageStand(daten, d)) });
+  for (const sp of R.sparratenNormal(daten)) {
+    const a = R.kontoAufteilung(daten, sp, d);
+    if (!a.aktiv) { l.push({ id: sp.id, name: sp.name, betrag: r2(a.stand) }); continue; }
+    if (a.sockel > 0) l.push({ id: sp.id + ':sockel', name: `${sp.name} · Sockel`, betrag: r2(Math.min(a.sockel, Math.max(0, a.stand))) });
+    for (const t of a.toepfe) l.push({ id: sp.id + ':topf:' + t.topf.id, name: `${sp.name} · ${String(t.topf.name || 'Topf').replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}`, betrag: r2(Math.max(0, t.stand)) });
+    l.push({ id: sp.id + ':frei', name: `${sp.name} · frei`, betrag: r2(a.frei) });
+  }
+  return l;
+}
+// Vorschlag, welcher Teil zu welchem Topf gehört (nach Namen)
+export function vermoegenVorschlag(daten, toepfe, heute) {
+  const teile = vermoegenTeile(daten, heute, heute);
+  const zu = new Map(toepfe.map((t) => [t.id, []]));
+  const hat = (id) => zu.has(id);
+  for (const x of teile) {
+    const n = x.name.toLowerCase();
+    let ziel = null;
+    if (/sockel|notgroschen|tagesgeld|notfall/.test(n) && hat('not')) ziel = 'not';
+    else if (/wohn|eigenkapital|haus/.test(n) && !/bauspar/.test(n) && hat('wohnen')) ziel = 'wohnen';
+    else if (/arzt|gesund|versicher|rücklage|ruecklage/.test(n) && hat('schutz')) ziel = 'schutz';
+    else if ((x.id === 'giro' || x.id === 'konsum') && hat('alltag')) ziel = 'alltag';
+    else if ((x.id === 'giro' || x.id === 'konsum') && hat('wuensche')) ziel = 'wuensche';
+    else if (hat('sparen')) ziel = 'sparen';
+    if (ziel) zu.get(ziel).push(x.id);
+  }
+  return toepfe.map((t) => Object.assign({}, t, { teile: Array.isArray(t.teile) ? t.teile : zu.get(t.id) || [] }));
+}
+// Prüfung vom Vermögen an einem Stichtag: beim Vermögen ist das Ziel eine Aufteilung, also zählt der Abstand in beide Richtungen
+export const VERMOEGEN_SPIELRAUM = 5;
+export function vermoegenPruefung(daten, d, heute, toepfe = regel(daten)) {
+  const tp = vermoegenVorschlag(daten, toepfe, heute);
+  const teile = vermoegenTeile(daten, d, heute);
+  const summe = teile.reduce((a, x) => a + Math.max(0, x.betrag), 0);
+  const zugeordnet = new Set();
+  const liste = tp.map((t) => {
+    const b = teile.filter((x) => t.teile.includes(x.id)).reduce((a, x) => { zugeordnet.add(x.id); return a + Math.max(0, x.betrag); }, 0);
+    const anteil = summe > 0 ? b / summe * 100 : 0;
+    return { topf: t, betrag: r2(b), anteil, leer: !t.teile.length, passt: summe > 0 && t.teile.length && t.ziel != null ? Math.abs(anteil - t.ziel) <= VERMOEGEN_SPIELRAUM : null };
+  });
+  const rest = teile.filter((x) => !zugeordnet.has(x.id)).reduce((a, x) => a + Math.max(0, x.betrag), 0);
+  return { summe: r2(summe), liste, rest: r2(rest), restAnteil: summe > 0 ? rest / summe * 100 : 0, mitGiro: teile.some((x) => x.id === 'giro') };
+}
+// Ab wann Stände bekannt sind (frühestes eingetragenes Stand-Datum der Konten)
+export function vermoegenAb(daten) {
+  const l = (daten.sparraten || []).filter((sp) => R.kontoArt(sp) !== 'extern').map((sp) => sp.standDatum).filter(Boolean);
+  return l.length ? l.sort()[0] : null;
 }
