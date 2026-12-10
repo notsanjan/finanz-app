@@ -8,6 +8,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
 
@@ -131,6 +132,7 @@ object Logik {
         val fremdVon = mutableListOf<Pair<JSONObject, Double>>()
         val geliehen = mutableListOf<Pair<JSONObject, Double>>()
         var drueber = 0.0
+        var verteilt = 0.0
     }
     private fun konsumKontoId(d: JSONObject): String? {
         val l = d.optJSONArray("sparraten") ?: return null
@@ -179,6 +181,30 @@ object Logik {
             }
             x.drueber = Math.round(rest * 100) / 100.0
         }
+        // v52 (wie rechnen.js): Was danach noch drüber ist, fehlt in den anderen Budgets desselben Kontos,
+        // verteilt nach dem, was dort noch frei ist. Ausnahme: „Wenn leer, weiter mit: Nichts“.
+        val kk = konsumKontoId(d)
+        for (konsum in listOf(false, true)) {
+            val liste = kats.filter { istKonsum(it, kk) == konsum }
+            val quellen = liste.filter { (info[it.optString("id")]?.drueber ?: 0.0) > 0.004 && it.optString("weiterMit", "") != "kein" }
+            val summe = quellen.sumOf { info[it.optString("id")]!!.drueber }
+            val ziele = liste.mapNotNull { k -> info[k.optString("id")]?.let { if (it.cap > 0.004) Pair(k, it.cap) else null } }
+            val pool = ziele.sumOf { it.second }
+            if (summe <= 0.004 || pool <= 0.004) continue
+            val anteil = min(1.0, pool / summe)
+            for (q in quellen) {
+                val x = info[q.optString("id")]!!
+                val gedeckt = x.drueber * anteil
+                for ((k, c) in ziele) {
+                    val t = info[k.optString("id")]!!
+                    val nimm = gedeckt * c / pool
+                    t.cap -= nimm; t.fremd += nimm; t.fremdVon.add(Pair(q, nimm))
+                }
+                x.verteilt += gedeckt
+                x.drueber = Math.round((x.drueber - gedeckt) * 100) / 100.0
+            }
+        }
+        for (x in info.values) { x.cap = max(0.0, Math.round(x.cap * 100) / 100.0); x.verteilt = Math.round(x.verteilt * 100) / 100.0 }
         return info
     }
 

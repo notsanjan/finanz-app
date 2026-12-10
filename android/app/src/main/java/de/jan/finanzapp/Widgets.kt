@@ -409,7 +409,7 @@ object Widgets {
     fun restAnzeige(alle: Map<String, Logik.UeInfo>, id: String, budget: Double, aus: Double, mini: Boolean): Pair<CharSequence, Int> {
         val ue = alle[id]
         if (ue == null) return Pair(if (budget > 0) "noch " + Logik.euro(max(0.0, budget - aus)) else "− " + Logik.euro(aus), 0xFFEEF2F0.toInt())
-        if (ue.drueber > 0.004) return Pair(Logik.euro(ue.drueber) + (if (mini) " drüber" else " mehr als geplant"), ROT)
+        if (ue.drueber + ue.verteilt > 0.004) return Pair(Logik.euro(ue.drueber + ue.verteilt) + (if (mini) " drüber" else " mehr als geplant"), ROT)
         if (ue.geliehen.isNotEmpty()) {
             val z = ue.geliehen.last().first
             val zRest = max(0.0, alle[z.optString("id")]?.cap ?: 0.0)
@@ -420,7 +420,7 @@ object Widgets {
     }
     /** v48: Balken mit Übergang: eigenes Budget (türkis), von anderen genutzt (lila, blass), aus dem Puffer (lila), drüber (rot); vorläufig gestreift. */
     fun balkenUe(ue: Logik.UeInfo?, budget: Double, ausgegeben: Double, vorl: Double): Bitmap {
-        if (ue == null || (ue.geliehen.isEmpty() && ue.fremd <= 0.004 && ue.drueber <= 0.004)) return balken(budget, ausgegeben, vorl)
+        if (ue == null || (ue.geliehen.isEmpty() && ue.fremd <= 0.004 && ue.drueber <= 0.004 && ue.verteilt <= 0.004)) return balken(budget, ausgegeben, vorl)
         val b = 300; val h = 8
         val bmp = Bitmap.createBitmap(b, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -430,12 +430,13 @@ object Widgets {
         p.color = 0x1AFFFFFF
         c.drawRect(0f, 0f, b.toFloat(), h.toFloat(), p)
         val geliehen = ue.geliehen.sumOf { it.second }
-        val basis = max(1.0, max(ue.b, ue.eigen + ue.fremd + geliehen + ue.drueber))
+        val basis = max(1.0, max(ue.b, ue.eigen + ue.fremd + geliehen + ue.verteilt + ue.drueber))
         var x = 0f
         fun stueck(betrag: Double, farbe: Int) { if (betrag <= 0.004) return; val w = (betrag / basis * b).toFloat(); p.color = farbe; c.drawRect(x, 0f, x + w, h.toFloat(), p); x += w }
         stueck(ue.eigen, 0xFF7FD6C8.toInt())
         stueck(ue.fremd, 0x8CC3A6E0.toInt())
         stueck(geliehen, LILA)
+        stueck(ue.verteilt, LILA)
         stueck(ue.drueber, ROT)
         if (vorl > 0) {
             val w = (min(vorl, basis) / basis * b).toFloat(); val ende = x; val start = (ende - w).coerceAtLeast(0f)

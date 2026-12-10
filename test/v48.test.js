@@ -101,12 +101,14 @@ test('Puffer frei wählbar (einstellungen.pufferKat), z. B. „Sonstiges“', ()
   assert.equal(R.istPufferKat(d, d.kategorien.find((k) => k.id === 'sonst')), true);
 });
 
-test('Puffer mit Budget 0 nimmt nichts, der Rest ist drüber', () => {
+test('Puffer mit Budget 0 nimmt nichts, der Rest verteilt sich auf die anderen (v52)', () => {
   const d = basis();
   d.kategorien.push({ id: 'sonst', name: 'Sonstiges', art: 'budget', budget: 0 });
   d.einstellungen.pufferKat = 'sonst';
   const u = R.budgetUebergang(d, '2026-12');
-  assert.equal(u.get('unt').drueber, 12);
+  assert.equal(u.get('unt').geliehen.length, 0);
+  assert.equal(u.get('unt').drueber, 0);
+  assert.equal(u.get('unt').verteilt, 12);
 });
 
 test('Übergang mit vorläufigem Betrag (Widget)', () => {

@@ -9,13 +9,11 @@ import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
 
-export const APP_VERSION = 'finanz-v51';
+export const APP_VERSION = 'finanz-v52';
 const NEU_IN_VERSION = [
-  'Widgets: „+ 5“ geht jetzt in jeder Größe (vorher tat es bei manchen Kategorien nichts). Mehrmals tippen zählt zusammen.',
-  'Pro Widget eigene Plus-Knöpfe (z. B. +2, +5, +20): Widget lange drücken → Widget bearbeiten (Stift). Bis zu 4 Knöpfe, je nach Größe.',
-  'Größen: 1 × 1 ohne Knöpfe, 1 × 2 mit bis zu 3 Knöpfen, 1 × 3 mit 2, 1 × 4 mit 3, ab 2 Reihen bis zu 4. Der Betrag wird nicht mehr abgeschnitten.',
-  'Widgets zeigen lila, wenn ein anderes Budget dieses mitnutzt („10 € für Tabak“).',
-  'Erkannte Zahlungen werden nicht mehr doppelt vorgeschlagen, auch nicht nach dem Aufteilen auf zwei Kategorien.'
+  'Ist ein Budget überzogen und kein Puffer frei, wird der Betrag jetzt bei den anderen Budgets abgezogen – nach dem, was dort noch frei ist. Gilt in der App und in den Widgets.',
+  'Beispiel: Sonstiges 60 € drüber → Lebensmittel zeigt „− 40 € für Sonstiges“ und entsprechend weniger „noch“.',
+  'Soll ein Budget das nicht tun: Budget antippen → „Wenn leer, weiter mit: Nichts (dann rot)“.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -469,20 +467,22 @@ function budgetZeile(k, x, s, opt = {}) {
   const breite = (v) => (b ? Math.min(100, v / b * 100) : 0);
   const geliehen = x.geliehen.reduce((a, g) => a + g.betrag, 0);
   let balken, rest, warn = false;
-  if (geliehen > 0 || x.drueber > 0) {
-    // voll: eigenes Budget, dann der Teil aus dem anderen Budget in dessen Farbe, dann rot
+  const verteilt = x.verteilt || 0;
+  if (geliehen > 0 || x.drueber > 0 || verteilt > 0) {
+    // voll: eigenes Budget, dann der Teil aus dem anderen Budget in dessen Farbe, dann (v52) aus den anderen verteilt (lila), dann rot
     const ges = Math.max(aus, 0.01);
-    balken = `<span style="width:${(x.eigen / ges * 100).toFixed(1)}%;background:${budgetFarbe(k)}"></span>${x.geliehen.map((g) => `<span style="width:${(g.betrag / ges * 100).toFixed(1)}%;background:${budgetFarbe(g.kategorie)}"></span>`).join('')}${x.drueber > 0 ? `<span style="width:${(x.drueber / ges * 100).toFixed(1)}%;background:var(--fehler)"></span>` : ''}`;
+    balken = `<span style="width:${(x.eigen / ges * 100).toFixed(1)}%;background:${budgetFarbe(k)}"></span>${x.geliehen.map((g) => `<span style="width:${(g.betrag / ges * 100).toFixed(1)}%;background:${budgetFarbe(g.kategorie)}"></span>`).join('')}${verteilt > 0 ? `<span style="width:${(verteilt / ges * 100).toFixed(1)}%;background:var(--konsum)"></span>` : ''}${x.drueber > 0 ? `<span style="width:${(x.drueber / ges * 100).toFixed(1)}%;background:var(--fehler)"></span>` : ''}`;
     const g = x.geliehen[x.geliehen.length - 1];
-    rest = x.drueber > 0 ? `${R.euroRund(x.drueber)} drüber` : `→ ${esc(g.kategorie.name)}`;
-    warn = x.drueber > 0;
+    rest = x.drueber > 0 || verteilt > 0 ? `${R.euroRund(x.drueber + verteilt)} drüber` : `→ ${esc(g.kategorie.name)}`;
+    warn = x.drueber > 0 || verteilt > 0;
   } else {
     balken = `<span style="width:${breite(x.eigen).toFixed(1)}%;background:${budgetFarbe(k)}"></span>${x.fremd > 0 ? `<span class="fremd" style="width:${breite(x.fremd).toFixed(1)}%;background:${budgetFarbe(x.fremdVon[0].kategorie)}"></span>` : ''}${x.weg > 0 ? `<span class="blass" style="width:${Math.min(100 - breite(x.eigen), breite(x.weg)).toFixed(1)}%"></span>` : ''}`;
     rest = b ? (x.cap - (x.weg || 0) > 0.004 ? 'noch ' + R.euroRund(x.cap - (x.weg || 0)) : 'aufgebraucht') : rausZ(aus, true);
     warn = !b && aus > 0;
   }
-  const unter = x.fremd > 0 ? `<small class="bl-weg">− ${R.euroRund(x.fremd)} für ${esc(x.fremdVon.map((f) => f.kategorie.name).join(', '))}</small>`
+  const unter = x.fremd > 0 ? `<small class="bl-weg">− ${R.euroRund(x.fremd)} für ${esc([...new Set(x.fremdVon.map((f) => f.kategorie.name))].join(', '))}</small>`
     : x.weg >= 0.5 ? `<small class="bl-weg">− ${R.euroRund(x.weg)} für ${esc(x.fuer)}</small>`
+    : verteilt > 0 ? `<small class="bl-weg">${R.euroRund(verteilt)} auf andere verteilt</small>`
     : geliehen > 0 ? `<small class="bl-weg">${R.euroRund(geliehen)} aus ${esc(x.geliehen.map((g) => g.kategorie.name).join(', '))}</small>` : '';
   const restFarbe = geliehen > 0 && !warn ? ` style="color:${budgetFarbe(x.geliehen[x.geliehen.length - 1].kategorie)}"` : '';
   return `<button class="bl-zeile" data-a="budget-blick" data-kat="${esc(k.id)}" data-monat="${esc(s)}" aria-label="${esc(k.name)}: Buchungen ansehen"><span class="bl-name"><i class="bl-punkt" style="background:${budgetFarbe(k)}"></i>${esc(mitEmoji(k) + k.name)}</span>
@@ -508,16 +508,7 @@ function budgetAusgleich(s, ks) {
   const ue = R.budgetUebergang(z.daten, s);
   const info = new Map();
   for (const k of ks) { const x = ue.get(k.id); x.weg = 0; x.fuer = ''; x.rest = x.cap; info.set(k.id, x); }
-  const konten = new Map();
-  for (const k of ks) { const kid = k.kontoId || ''; if (!konten.has(kid)) konten.set(kid, []); konten.get(kid).push(k); }
-  for (const liste of konten.values()) {
-    const ueber = liste.filter((k) => info.get(k.id).drueber > 0 && k.weiterMit !== 'kein' && !R.weiterZiel(z.daten, k));
-    const summe = ueber.reduce((a, k) => a + info.get(k.id).drueber, 0);
-    const pool = liste.reduce((a, k) => a + info.get(k.id).cap, 0);
-    if (!summe || !pool) continue;
-    const fuer = ueber.length === 1 ? ueber[0].name : ueber.length + ' andere';
-    for (const k of liste) { const x = info.get(k.id); if (x.cap > 0) { x.weg = Math.round(Math.min(x.cap, summe * x.cap / pool) * 100) / 100; x.fuer = fuer; } }
-  }
+  // v52: das Verteilen steckt jetzt in R.budgetUebergang (gleich in App, Widgets, Kontostand und „Bleibt übrig“)
   return info;
 }
 // v48: „Wenn leer, weiter mit …“ im Budget-Blick
@@ -529,7 +520,8 @@ function weiterHtml(k, s) {
   const chips = [['', auto ? `Automatisch (${auto.name})` : 'Automatisch (verteilen)']].concat(andere.map((o) => [o.id, o.name]), [['kein', 'Nichts (dann rot)']])
     .map(([id, t]) => `<button class="chip" data-a="bb-weiter" data-kat="${esc(k.id)}" data-wert="${esc(id)}" aria-pressed="${wahl === id}">${esc(t)}</button>`).join('');
   const info = [x.geliehen.length ? `Weiter aus ${x.geliehen.map((g) => `${g.kategorie.name}: ${R.euroRund(g.betrag)}`).join(', ')}` : '',
-    x.fremd > 0 ? `${R.euroRund(x.fremd)} davon für ${x.fremdVon.map((f) => f.kategorie.name).join(', ')}` : '',
+    x.fremd > 0 ? `${R.euroRund(x.fremd)} davon für ${[...new Set(x.fremdVon.map((f) => f.kategorie.name))].join(', ')}` : '',
+    x.verteilt > 0 ? `${R.euroRund(x.verteilt)} drüber, auf die anderen Budgets verteilt` : '',
     x.drueber > 0 ? `${R.euroRund(x.drueber)} drüber, kein Budget mehr frei` : ''].filter(Boolean).join(' · ');
   const istP = R.istPufferKat(z.daten, k), festP = z.daten.einstellungen.pufferKat === k.id;
   const pufferKnopf = `<button class="schalter" role="switch" aria-checked="${festP}" data-a="bb-puffer" data-kat="${esc(k.id)}"><span class="t">Als Puffer für alle Budgets nutzen<br><span class="klein">${festP ? 'Ist ein anderes Budget leer, geht es hier weiter.' : istP ? 'Ist schon der Puffer (wegen des Namens).' : 'Dann geht es hier weiter, wenn ein anderes Budget leer ist.'}</span></span><span class="spur"></span></button>`;

@@ -108,10 +108,12 @@ test('Abnahme 1/2: Buchung 15 € → 173 €, vorher/nachher; Rückgängig', ()
   assert.equal(R.ausgegebenIm(d, '2026-11', 'lebensmittel'), 158);
 });
 
-test('Budget überzogen zählt mit dem Ausgegebenen', () => {
+test('Budget überzogen zählt mit dem Ausgegebenen (wenn „weiter mit: Nichts“)', () => {
   const d = daten();
+  d.kategorien.find((k) => k.id === 'tanken').weiterMit = 'kein';
   d.buchungen.push({ id: 'x', zeit: '2026-11-10T10:00:00', kategorieId: 'tanken', betrag: 200 });
-  assert.equal(R.monatsRechnung(d, '2026-11').frei, R.monatsRechnung(daten(), '2026-11').frei - 50);
+  const vorher = daten(); vorher.kategorien.find((k) => k.id === 'tanken').weiterMit = 'kein';
+  assert.equal(R.monatsRechnung(d, '2026-11').frei, R.monatsRechnung(vorher, '2026-11').frei - 50);
 });
 
 test('Fixkosten mit Ende und Anteil', () => {

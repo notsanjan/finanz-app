@@ -468,7 +468,7 @@ export function budgetUebergang(daten, s, extra = {}) {
   const info = new Map();
   for (const k of kats) {
     const aus = ausgegebenIm(daten, s, k.id) + (Number(extra[k.id]) || 0), b = Number(k.budget) || 0, eigen = Math.min(aus, b);
-    info.set(k.id, { kategorie: k, aus, b, eigen, cap: b - eigen, ueber: Math.max(0, aus - b), fremd: 0, fremdVon: [], geliehen: [], drueber: 0 });
+    info.set(k.id, { kategorie: k, aus, b, eigen, cap: b - eigen, ueber: Math.max(0, aus - b), fremd: 0, fremdVon: [], geliehen: [], drueber: 0, verteilt: 0 });
   }
   for (const k of kats) {
     const x = info.get(k.id);
@@ -482,7 +482,31 @@ export function budgetUebergang(daten, s, extra = {}) {
     }
     x.drueber = Math.round(rest * 100) / 100;
   }
-  for (const x of info.values()) { x.cap = Math.round(x.cap * 100) / 100; x.fremd = Math.round(x.fremd * 100) / 100; }
+  // v52 (Jan 10.12.: „sonst überziehe ich meine Budgets, weil Sonstiges, was drüber ist, nicht bei den anderen aufgeteilt
+  // angezeigt wird“): Was danach noch drüber ist, fehlt in den anderen Budgets desselben Kontos (Konsum / Eingang),
+  // verteilt nach dem, was dort noch frei ist (wie v42). Ausnahme: „Wenn leer, weiter mit: Nichts“.
+  const kk = konsumKonto(daten);
+  for (const konsum of [false, true]) {
+    const liste = kats.filter((k) => istKonsum(daten, k, kk) === konsum);
+    const quellen = liste.filter((k) => info.get(k.id).drueber > 0.004 && k.weiterMit !== 'kein');
+    const summe = quellen.reduce((a, k) => a + info.get(k.id).drueber, 0);
+    const ziele = liste.filter((k) => info.get(k.id).cap > 0.004).map((k) => [k, info.get(k.id).cap]);
+    const pool = ziele.reduce((a, [, c]) => a + c, 0);
+    if (summe <= 0.004 || pool <= 0.004) continue;
+    const anteil = Math.min(1, pool / summe);
+    for (const q of quellen) {
+      const x = info.get(q.id), gedeckt = x.drueber * anteil;
+      for (const [k, c] of ziele) {
+        const t = info.get(k.id), nimm = gedeckt * c / pool;
+        t.cap -= nimm; t.fremd += nimm; t.fremdVon.push({ kategorie: q, betrag: nimm, verteilt: true });
+      }
+      x.verteilt += gedeckt; x.drueber = Math.round((x.drueber - gedeckt) * 100) / 100;
+    }
+  }
+  for (const x of info.values()) {
+    x.cap = Math.max(0, Math.round(x.cap * 100) / 100); x.fremd = Math.round(x.fremd * 100) / 100; x.verteilt = Math.round(x.verteilt * 100) / 100;
+    for (const f of x.fremdVon) f.betrag = Math.round(f.betrag * 100) / 100;
+  }
   return info;
 }
 
@@ -511,8 +535,9 @@ export function monatsRechnung(daten, s, opt = {}) {
     const ausgegeben = ausgegebenIm(daten, s, k.id);
     const budget = Number(k.budget) || 0;
     // v48: was ein anderes Budget übernimmt, zählt dort (im Budget enthalten) und nicht doppelt
-    const geliehen = (ue.get(k.id) || { geliehen: [] }).geliehen.reduce((a, g) => a + g.betrag, 0);
-    return { kategorie: k, faellig: true, zaehlt: true, betrag: opt.vorbei ? ausgegeben : Math.max(budget, ausgegeben) - geliehen, budget, ausgegeben, geliehen };
+    const u = ue.get(k.id) || { geliehen: [], verteilt: 0 };
+    const geliehen = u.geliehen.reduce((a, g) => a + g.betrag, 0) + (u.verteilt || 0);
+    return { kategorie: k, faellig: true, zaehlt: true, betrag: opt.vorbei ? ausgegeben : Math.max(budget, ausgegeben) - geliehen, budget, ausgegeben, geliehen: opt.vorbei ? 0 : geliehen };
   };
   const normal = budgetKats.filter((k) => !istKonsum(daten, k, kk));
   if (normal.length) {
