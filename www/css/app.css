@@ -987,3 +987,50 @@ h3.monatstitel { font-size: var(--t-zahl-m); }
 .umschalter.breit.zwei-r { grid-template-columns: repeat(2, 1fr); }
 .gf + .knopf { margin-top: 18px; }
 .bl-zeile { grid-template-columns: minmax(0, 1.6fr) minmax(0, .8fr) minmax(84px, auto); gap: 10px; }
+
+/* ---------- v53: Töpfe ---------- */
+.posten.statisch:active { background: transparent; }
+.posten.summe .n { font-weight: 600; }
+.toepfe .zwei { margin-top: 10px; }
+.hinweis-karte.ausgleich { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(201, 210, 122, .35); border-radius: 14px; font-size: var(--t-klein); line-height: 1.35; }
+.hinweis-karte.ausgleich .knopf { flex: none; }
+
+/* ---------- v53: Policen ---------- */
+.police-liste { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.police-karte { display: flex; gap: 12px; align-items: center; width: 100%; padding: 12px; border: 1px solid var(--flaeche-2); border-radius: 16px; background: var(--flaeche-1); color: var(--text); text-align: left; }
+.police-karte:active { background: var(--flaeche-2); }
+.pk-emoji { font-size: 26px; flex: none; }
+.pk-text { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pk-text b { font-weight: 600; }
+.pk-text small { font-size: var(--t-label); color: var(--gedaempft); }
+.pk-text small.pk-todo { color: var(--hinweis); }
+.pk-zahl { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.pk-zahl small { font-size: var(--t-mini); color: var(--gedaempft); }
+.police-kopf .pk-gross { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.police-kopf .pk-gross > span { font-size: 34px; }
+.police-kopf .pk-gross b { display: block; font-size: var(--t-titel-karte); font-weight: 600; }
+.police-kopf .pk-gross small { color: var(--gedaempft); font-size: var(--t-label); }
+.police-fakten { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.police-fakten > div { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; background: var(--flaeche-1); min-width: 0; }
+.police-fakten span { font-size: var(--t-mini); color: var(--gedaempft); text-transform: uppercase; letter-spacing: .04em; }
+.police-fakten b { font-weight: 600; font-size: var(--t-text); }
+.police-fakten small { font-size: var(--t-label); color: var(--gedaempft); line-height: 1.35; }
+.police-teil .chips { margin-top: 6px; }
+.police-teil.bald { border-color: rgba(240, 169, 154, .45); }
+.police-teil.todo { border-color: rgba(201, 210, 122, .45); background: rgba(201, 210, 122, .07); }
+.police-teil.todo .leist li i { background: #3a3a22; color: #e6e08f; }
+.police-teil.recht .leist li i, .police-teil.besonders .leist li i { background: #22303a; color: #8fb0d6; }
+.police-teil.pflicht .leist li i { background: #3a3122; color: #e7b28a; }
+.police-teil .leist { margin-top: 8px; }
+.baustein { border-top: 1px solid var(--flaeche-2); padding: 10px 0 2px; }
+.baustein:first-of-type { border-top: 0; }
+.baustein summary { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; font-weight: 500; list-style: none; padding-bottom: 8px; }
+.baustein summary::-webkit-details-marker { display: none; }
+.baustein summary::after { content: '›'; color: var(--gedaempft); transform: rotate(90deg); }
+.baustein[open] summary::after { transform: rotate(-90deg); }
+.baustein summary span:first-child { flex: 1; }
+.police-verlauf { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.police-verlauf li { display: grid; grid-template-columns: 96px 1fr; gap: 10px; font-size: var(--t-klein); line-height: 1.35; }
+.police-verlauf b { font-weight: 500; color: var(--gedaempft); }
+.police-doks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-klein); }
+.police-doks b { font-weight: 500; color: var(--gedaempft); margin-right: 6px; }

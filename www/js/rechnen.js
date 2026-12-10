@@ -279,7 +279,53 @@ export function sparStand(sp, d, daten) {
     if (faellig > sp.standDatum) stand += Number(sp.betrag) || 0;
     s = ymPlus(s, 1);
   }
-  return stand;
+  // v53: Geld, das vom Konto weggeht – Rückholung aufs Eingangskonto und Ausgaben direkt vom Konto
+  // (das Konsumkonto zieht seine Überträge in konsumStand selbst ab)
+  if (daten && sp.art !== 'konsum') {
+    stand -= summeBetrag((daten.uebertraege || []).filter((u) => u.vonKontoId === sp.id && u.kontoId !== sp.id && uebertragNachStand(sp, u) && u.datum <= d));
+    stand -= summeBetrag((daten.topfAusgaben || []).filter((a) => a.kontoId === sp.id && a.bezahltVon === 'konto' && a.datum > sp.standDatum && a.datum <= d));
+  }
+  return Math.round(stand * 100) / 100;
+}
+
+// ---------- v53: Töpfe auf einem Sparkonto (Wunsch Jan 10.12.2026) ----------
+// sp.sockel = fester Betrag, der immer bleiben soll (Notgroschen). sp.toepfe = [{ id, name, rate, stand, standDatum, ziel }]:
+// Teilbeträge des Kontos, jeden Monat (am Tag der Sparrate) wächst ein Topf um seine Rate.
+// daten.topfAusgaben = [{ id, datum, betrag, name, kontoId, topfId|null, kategorieId, bezahltVon: 'konto'|'eingang', erledigt }]:
+// Ausgaben aus einem Topf. 'konto' = direkt vom Sparkonto bezahlt; 'eingang' = vom Girokonto bezahlt, der Betrag
+// wird später vom Sparkonto zurückgeholt (Ausgleich). Topf-Ausgaben zählen nicht in Budgets und nicht in „Frei“.
+export function topfAusgabenVon(daten, kontoId) {
+  return (daten.topfAusgaben || []).filter((a) => a.kontoId === kontoId).sort((a, b) => (a.datum < b.datum ? 1 : -1));
+}
+export function topfStand(daten, sp, t, d) {
+  let stand = Number(t.stand) || 0;
+  const sd = t.standDatum || '';
+  const rate = Number(t.rate) || 0;
+  if (sd && rate) {
+    const tag = sp.tag || 1;
+    let s = ymAus(sd);
+    for (let i = 0; i < 600; i++) {
+      const faellig = s + '-' + zweistellig(Math.min(tag, tageImMonat(s)));
+      if (faellig > d) break;
+      if (faellig > sd) stand += rate;
+      s = ymPlus(s, 1);
+    }
+  }
+  stand -= summeBetrag((daten.topfAusgaben || []).filter((a) => a.kontoId === sp.id && a.topfId === t.id && a.datum > sd && a.datum <= d));
+  return Math.round(stand * 100) / 100;
+}
+export function offeneAusgleiche(daten, sp) {
+  return (daten.topfAusgaben || []).filter((a) => a.kontoId === sp.id && a.bezahltVon === 'eingang' && !a.erledigt);
+}
+// Stand, Sockel, Töpfe, offene Rückholungen und was davon wirklich frei ist
+export function kontoAufteilung(daten, sp, d) {
+  const stand = sparStand(sp, d, daten);
+  const sockel = Number(sp.sockel) || 0;
+  const toepfe = (sp.toepfe || []).map((t) => ({ topf: t, stand: topfStand(daten, sp, t, d) }));
+  const offen = summeBetrag(offeneAusgleiche(daten, sp));
+  const gebunden = toepfe.reduce((a, x) => a + Math.max(0, x.stand), 0);
+  const frei = Math.round((stand - sockel - gebunden - offen) * 100) / 100;
+  return { stand, sockel, toepfe, offen: Math.round(offen * 100) / 100, gebunden: Math.round(gebunden * 100) / 100, frei, unterSockel: frei < -0.005, aktiv: sockel > 0 || toepfe.length > 0 };
 }
 
 // ---------- Überträge (Geld auf ein anderes Konto schieben) ----------
@@ -556,7 +602,8 @@ export function monatsRechnung(daten, s, opt = {}) {
   const konten = [rk].concat(sparratenNormal(daten), sparratenExtern(daten), [kk]).filter(Boolean).map((sp) => {
     const rate = Number(sp.betrag) || 0;
     // nur Geld vom Eingangskonto zählt; Rest, der zurück aufs Eingangskonto geht, zählt dagegen
-    const zurueck = summeBetrag((daten.uebertraege || []).filter((u) => u.vonKontoId === sp.id && !u.kontoId && periode(u.datum) === s));
+    // v53: Rückholung für eine Topf-Ausgabe (ausgleich) zählt nicht – die Ausgabe selbst zählte auch nicht
+    const zurueck = summeBetrag((daten.uebertraege || []).filter((u) => u.vonKontoId === sp.id && !u.kontoId && !u.ausgleich && periode(u.datum) === s));
     const extra = summeBetrag(uebertraegeIm(daten, s, sp.id).filter(ausEingang)) - zurueck;
     return { konto: sp, art: kontoArt(sp), rate, extra, zurueck, betrag: rate + extra };
   });

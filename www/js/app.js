@@ -8,12 +8,13 @@ import * as DI from './dienste.js';
 import * as AB from './abrechnung.js';
 import * as K from './kontostand.js';
 import * as C from './csv.js';
+import * as P from './policen.js';
 
-export const APP_VERSION = 'finanz-v52';
+export const APP_VERSION = 'finanz-v53';
 const NEU_IN_VERSION = [
-  'Ist ein Budget überzogen und kein Puffer frei, wird der Betrag jetzt bei den anderen Budgets abgezogen – nach dem, was dort noch frei ist. Gilt in der App und in den Widgets.',
-  'Beispiel: Sonstiges 60 € drüber → Lebensmittel zeigt „− 40 € für Sonstiges“ und entsprechend weniger „noch“.',
-  'Soll ein Budget das nicht tun: Budget antippen → „Wenn leer, weiter mit: Nichts (dann rot)“.'
+  'Töpfe auf einem Sparkonto: Konto antippen → „Aufteilung“. Lege einen festen Sockel (z. B. Notgroschen) und Töpfe wie Arzt oder Urlaub an. Die App zeigt, was davon noch frei ist.',
+  'Ausgaben aus einem Topf zählen nicht in deine Budgets. Hast du sie vom Girokonto bezahlt, erinnert dich die App, das Geld zurückzuholen.',
+  'Versicherungen: Oben stehen jetzt deine Policen. Antippen zeigt alles Wichtige – für wen, Leistungen, Rechte, Pflichten, Stärken, Schwächen und bis wann du kündigen kannst.'
 ];
 
 const z = { daten: null, ansicht: 'monat', monat: null, ebenen: [], toast: null, mehrOffen: false };
@@ -1017,6 +1018,7 @@ function kuendigenBis(f) {
   const tage = Math.round((d - new Date(heute() + 'T12:00:00')) / 864e5);
   return tage < 0 ? null : { bis, tage };
 }
+const POLICE_H = { esc, euro: (x) => R.euro(x), kurz: (d) => (d ? `${Number(d.slice(8, 10))}. ${R.MONATE_KURZ[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : '') };
 function versicherungenHtml(s) {
   const alle = versListe(s);
   const laufend = alle.filter((x) => x.laeuft), vorbei = alle.filter((x) => !x.laeuft);
@@ -1033,7 +1035,7 @@ function versicherungenHtml(s) {
       : x.laeuft ? `<button class="knopf klein leise leist-dazu" data-a="fixkosten" data-id="${esc(f.id)}">Leistungen eintragen</button>` : '';
     return `<div class="vers-block"><button class="posten ${x.laeuft ? '' : 'grau'}" data-a="fixkosten" data-id="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten"><span class="t"><span class="n">${esc(f.name)}</span><small>${esc(info)}${planText(f, s)}</small>${kb ? `<small class="${kb.tage <= 42 && hinweisAn('kuendigung') ? 'warn' : ''}">Kündigen bis ${esc(kurzTag(kb.bis))}${kb.tage <= 42 ? ` (in ${kb.tage} Tagen)` : ''}</small>` : ''}${geteiltHtml(f)}</span><span class="b">${f.offen ? betragHtml(f) : `<span class="minus-zahl">${f.wieOft === 'monatlich' ? '' : '≈ '}− ${R.euro(Math.round(x.proMonat * 100) / 100)}</span>${f.wieOft === 'monatlich' ? einmal : '<small class="pro">pro Monat</small>' + einmal}`}</span>${PFEIL}</button>${leist}</div>`;
   };
-  return `<section class="karte ring abo-kopf">
+  return `${P.policenListeHtml(z.daten, heute(), POLICE_H)}<section class="karte ring abo-kopf">
       <div class="label">Versicherungen kosten dich pro Monat</div>
       <div class="grosszahl" style="font-size:var(--t-zahl-xl)"><span class="minus-zahl">≈ − ${R.euroRund(monat)}</span></div>
       <div class="hinweistext">${rausSatz(monat * 12, true)} im Jahr · ${laufend.length === 1 ? '1 Vertrag' : laufend.length + ' Verträge'}${monatlichAb > 0 ? ` · davon jeden Monat abgebucht: ${R.euroRund(monatlichAb)}` : ''}${R.ruecklage(z.daten) ? ' · jährliche zahlt das Rücklagenkonto' : ''}</div>
@@ -1476,6 +1478,36 @@ function ebeneHtml(eb, i) {
   return f(eb, i).replace(/class="(seite|schleier)"/, (m) => `${m} style="z-index:${20 + i * 2}"`);
 }
 
+// ---------- v53: Töpfe auf einem Sparkonto ----------
+function toepfeHtml(id) {
+  const sp = z.daten.sparraten.find((x) => x.id === id);
+  if (!sp) return '';
+  const h = heute();
+  const a = R.kontoAufteilung(z.daten, sp, h);
+  const offen = R.offeneAusgleiche(z.daten, sp);
+  const ausgaben = R.topfAusgabenVon(z.daten, sp.id).slice(0, 6);
+  const topfName = (tid) => { const t = (sp.toepfe || []).find((x) => x.id === tid); return t ? t.name : 'freier Teil'; };
+  const zeileT = (t, st) => `<button class="posten" data-a="topf" data-id="${esc(t.id)}" data-konto="${esc(sp.id)}"><span class="t"><span class="n">${esc(t.name)}</span><small>${Number(t.rate) > 0 ? `jeden ${sp.tag || 1}. + ${esc(R.euro(t.rate))}` : 'ohne feste Rate'}${Number(t.ziel) > 0 ? ` · Ziel ${esc(R.euroRund(t.ziel))}` : ''}${st < 0 ? (Number(t.rate) > 0 ? ' · im Minus, füllt sich mit den Raten' : ' · im Minus: Rate festlegen oder Stand anpassen') : ''}</small>${Number(t.ziel) > 0 ? `<span class="mini"><span style="width:${Math.max(0, Math.min(100, st / t.ziel * 100)).toFixed(1)}%"></span></span>` : ''}</span><span class="b ${st < 0 ? 'minus-zahl' : ''}">${R.euro(st)}</span>${PFEIL}</button>`;
+  return `<section class="karte liste toepfe">
+      <div class="label">Aufteilung</div>
+      <div class="posten statisch"><span class="t"><span class="n">Stand gesamt</span></span><span class="b">${R.euro(a.stand)}</span></div>
+      <button class="posten" data-a="sockel" data-konto="${esc(sp.id)}"><span class="t"><span class="n">🔒 Rücklage (fester Sockel)</span><small>${a.sockel > 0 ? 'soll immer bleiben' : 'noch nicht festgelegt – antippen'}</small></span><span class="b">${R.euro(a.sockel)}</span>${PFEIL}</button>
+      ${a.toepfe.map((x) => zeileT(x.topf, x.stand)).join('')}
+      ${a.offen > 0 ? `<div class="posten statisch"><span class="t"><span class="n">Noch zurückzuholen</span><small>vom Girokonto bezahlt, kommt von hier</small></span><span class="b">${R.euro(a.offen)}</span></div>` : ''}
+      <div class="posten statisch summe"><span class="t"><span class="n">${a.unterSockel ? 'Fehlt' : 'Frei'}</span><small>${a.unterSockel ? 'Das Konto liegt unter Rücklage und Töpfen' : 'was nicht verplant ist'}</small></span><span class="b ${a.unterSockel ? 'minus-zahl' : 'plus-zahl'}">${R.euro(Math.abs(a.frei))}</span></div>
+      <div class="zwei"><button class="knopf klein akzent" data-a="topf" data-konto="${esc(sp.id)}">${ICON.plus} Topf</button><button class="knopf klein" data-a="topfausgabe" data-konto="${esc(sp.id)}">− Ausgabe aus diesem Konto</button></div>
+      ${offen.map((x) => `<div class="hinweis-karte ausgleich"><span>${esc(R.euro(x.betrag))} für „${esc(x.name || 'Ausgabe')}“ (${esc(topfName(x.topfId))}) hast du vom Girokonto bezahlt. Überweise sie dir von ${esc(sp.name)} zurück.</span><button class="knopf klein haupt" data-a="ausgleich" data-id="${esc(x.id)}">Zurückgeholt</button></div>`).join('')}
+      ${ausgaben.length ? `<div class="unterkopf">Ausgaben aus diesem Konto</div>${ausgaben.map((x) => `<button class="posten" data-a="topfausgabe" data-id="${esc(x.id)}" data-konto="${esc(sp.id)}"><span class="t"><span class="n">${esc(x.name || 'Ausgabe')}</span><small>${esc(kurzDatum(x.datum))} ${x.datum.slice(0, 4)} · ${esc(topfName(x.topfId))}${x.bezahltVon === 'eingang' ? ' · vom Girokonto' + (x.erledigt ? ', zurückgeholt' : '') : ''}</small></span><span class="b">${rausZ(x.betrag)}</span>${PFEIL}</button>`).join('')}` : ''}
+      <p class="hinweistext">Töpfe sind Teile dieses Kontos, zum Beispiel für Arzt oder Urlaub. Jeder Topf wächst jeden Monat um seine Rate. Ausgaben aus einem Topf zählen nicht in deine Budgets.</p>
+    </section>`;
+}
+// nach einer Änderung: Stand im offenen Konto-Blatt neu setzen
+function kontoBlattAuffrischen(kontoId) {
+  const eb = z.ebenen.find((x) => x.art === 'sparkonto' && x.id === kontoId);
+  const sp = z.daten.sparraten.find((x) => x.id === kontoId);
+  if (eb && sp && eb.entwurf) eb.entwurf.standText = R.euro(R.sparStand(sp, heute(), z.daten), false);
+}
+
 function sheet(inhalt, titel) {
   return `<div class="schleier" data-a="schliessen-schleier"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(titel)}"><div class="griff"></div>${inhalt}</div></div>`;
 }
@@ -1547,7 +1579,9 @@ function kontenJetzt() {
   if (rk) z1.push(zeile('data-a="ruecklage"', '🗂️', rk.name || 'Rücklagenkonto', 'für jährliche Kosten', R.euroRund(R.ruecklageStand(z.daten, h)), false, `jeden ${rk.tag || 1}. kommen ${esc(R.euroRund(rk.betrag))} dazu`));
   for (const sp of R.sparratenNormal(z.daten)) {
     if (R.kontoArt(sp) !== 'sparen') continue;
-    z1.push(zeile(`data-a="sparkonto" data-id="${esc(sp.id)}"`, '🐷', sp.name, 'Sparen', R.euroRund(R.sparStand(sp, h, z.daten)), false, Number(sp.betrag) > 0 ? `jeden ${sp.tag || 1}. kommen ${esc(R.euroRund(sp.betrag))} dazu` : 'kein Dauerauftrag'));
+    const auf = R.kontoAufteilung(z.daten, sp, h);
+    const rate = Number(sp.betrag) > 0 ? `jeden ${sp.tag || 1}. kommen ${esc(R.euroRund(sp.betrag))} dazu` : 'kein Dauerauftrag';
+    z1.push(zeile(`data-a="sparkonto" data-id="${esc(sp.id)}"`, '🐷', sp.name, 'Sparen', R.euroRund(auf.stand), auf.unterSockel, auf.aktiv ? `${auf.unterSockel ? `${esc(R.euroRund(-auf.frei))} unter Rücklage und Töpfen` : `davon frei ${esc(R.euroRund(auf.frei))}`} · ${rate}` : rate));
   }
   if (!z1.length) return '';
   return `<section class="karte konten-jetzt"><div class="label">Was du gerade hast</div>${z1.join('')}</section>`;
@@ -2506,6 +2540,44 @@ const EBENEN = {
   auswertung: (eb) => auswertungHtml(eb),
   dienste: (eb) => diensteHtml(eb),
   quellen: (eb) => quellenHtml(eb),
+  police: (eb) => { const p = (z.daten.policen || []).find((x) => x.id === eb.id); return p ? seite(p.name, P.policeHtml(z.daten, p, heute(), POLICE_H)) : ''; },
+  topf: (eb) => {
+    const e = eb.entwurf;
+    return sheet(`<h2>${eb.id ? esc(e.name || 'Topf') : 'Topf anlegen'}</h2>
+      <div class="feld"><label for="tp-name">Name</label><input id="tp-name" class="eingabe" data-feld="name" value="${esc(e.name)}" placeholder="z. B. Arzt, Urlaub"></div>
+      <div class="chips">${['🦷 Arzt', '🏖️ Urlaub', '🚗 Auto', '🎓 Bildung', '🎁 Geschenke'].map((n) => `<button class="chip" data-a="tp-name" data-wert="${esc(n)}" aria-pressed="${e.name === n}">${esc(n)}</button>`).join('')}</div>
+      <div class="zwei">
+        <div class="feld"><label for="tp-rate">Jeden Monat dazu</label><input id="tp-rate" class="eingabe" inputmode="decimal" data-feld="rateText" value="${esc(e.rateText)}" placeholder="0 = keine"></div>
+        <div class="feld"><label for="tp-stand">Stand heute</label><input id="tp-stand" class="eingabe" inputmode="decimal" data-feld="standText" value="${esc(e.standText)}"></div>
+      </div>
+      <div class="feld"><label for="tp-ziel">Ziel (€, optional)</label><input id="tp-ziel" class="eingabe" inputmode="decimal" data-feld="zielText" value="${esc(e.zielText)}" placeholder="z. B. 1500"></div>
+      <p class="hinweistext">Die Rate ist kein eigener Dauerauftrag: Sie reserviert jeden Monat einen Teil des Kontos für diesen Topf.</p>
+      ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
+      <div class="knopfreihe">${eb.id ? '<button class="knopf leise" data-a="tp-loeschen">Löschen</button>' : '<button class="knopf leise" data-a="schliessen">Abbrechen</button>'}<button class="knopf haupt breit" data-a="tp-speichern">Speichern</button></div>`, 'Topf');
+  },
+  sockel: (eb) => sheet(`<h2>Rücklage (fester Sockel)</h2>
+      <div class="feld"><label for="sk-betrag">Soll immer auf dem Konto bleiben</label><input id="sk-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" value="${esc(eb.entwurf.betragText)}" placeholder="z. B. 10000"></div>
+      <p class="hinweistext">Zum Beispiel dein Notgroschen. Fällt das Konto darunter, zeigt die App das rot an.</p>
+      ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
+      <div class="knopfreihe"><button class="knopf leise" data-a="schliessen">Abbrechen</button><button class="knopf haupt breit" data-a="sk-speichern">Speichern</button></div>`, 'Rücklage'),
+  topfausgabe: (eb) => {
+    const e = eb.entwurf;
+    const sp = z.daten.sparraten.find((x) => x.id === eb.konto) || {};
+    const toepfe = [['', 'freier Teil']].concat((sp.toepfe || []).map((t) => [t.id, t.name]));
+    const kats = z.daten.kategorien.filter((k) => k.art === 'budget' || k.art === 'fix');
+    return sheet(`<h2>${eb.id ? 'Ausgabe ändern' : 'Ausgabe aus ' + esc(sp.name || 'dem Konto')}</h2>
+      <div class="feld"><label for="ta-name">Wofür?</label><input id="ta-name" class="eingabe" data-feld="name" value="${esc(e.name)}" placeholder="z. B. Zahnarzt, Kursgebühr"></div>
+      <div class="zwei">
+        <div class="feld"><label for="ta-betrag">Betrag</label><input id="ta-betrag" class="eingabe" inputmode="decimal" data-feld="betragText" value="${esc(e.betragText)}"></div>
+        <div class="feld"><label for="ta-datum">Datum</label><input id="ta-datum" class="eingabe" type="date" data-feld="datum" value="${esc(e.datum)}"></div>
+      </div>
+      <div class="label">Aus welchem Topf?</div><div class="chips">${toepfe.map(([id, n]) => `<button class="chip" data-a="ta-wahl" data-feld="topfId" data-wert="${esc(id)}" aria-pressed="${(e.topfId || '') === id}">${esc(n)}</button>`).join('')}</div>
+      <div class="label">Bezahlt von</div><div class="wahl zwei-sp">${wahlKnopf('ta-wahl', 'konto', 'diesem Konto', e.bezahltVon === 'konto', 'data-feld="bezahltVon"')}${wahlKnopf('ta-wahl', 'eingang', 'Girokonto, hole ich zurück', e.bezahltVon === 'eingang', 'data-feld="bezahltVon"')}</div>
+      <div class="label">Kategorie (für die Übersicht)</div><div class="chips">${kats.map((k) => `<button class="chip" data-a="ta-wahl" data-feld="kategorieId" data-wert="${esc(k.id)}" aria-pressed="${e.kategorieId === k.id}">${esc(mitEmoji(k) + k.name)}</button>`).join('')}</div>
+      <p class="hinweistext">Zählt nicht in deine Budgets. ${e.bezahltVon === 'eingang' ? 'Die App erinnert dich, den Betrag vom Konto zurückzuholen.' : 'Der Kontostand sinkt um den Betrag.'}</p>
+      ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
+      <div class="knopfreihe">${eb.id ? '<button class="knopf leise" data-a="ta-loeschen">Löschen</button>' : '<button class="knopf leise" data-a="schliessen">Abbrechen</button>'}<button class="knopf haupt breit" data-a="ta-speichern">Speichern</button></div>`, 'Ausgabe');
+  },
   hinweise: () => seite('Hinweise und Warnungen', `
     <p class="hinweistext">Was die App von sich aus meldet. Ausgeschaltet heißt: Die Zahlen stimmen weiter, nur der Hinweis erscheint nicht mehr.</p>
     <section class="karte">${HINWEISE.map(([id, titel, unter]) => `<button class="schalter" role="switch" aria-checked="${hinweisAn(id)}" data-a="hw-um" data-wert="${id}"><span class="t">${titel}<br><span class="klein">${unter}</span></span><span class="spur"></span></button>`).join('')}</section>
@@ -3017,6 +3089,7 @@ const EBENEN = {
         <div class="feld"><label for="sp-zielbis">Bis wann? (optional)</label><input id="sp-zielbis" class="eingabe" type="month" data-feld="zielBis" data-ziel="1" min="${heuteYm()}" value="${esc(sp.zielBis || '')}"></div>
       </div>
       <p class="hinweistext" id="sz-hinweis" aria-live="polite">${esc(sparzielSatz(sparzielEntwurf(sp)))}</p>`}
+      ${eb.id && !extern && !konsum ? toepfeHtml(eb.id) : ''}
       ${uebertragListe(eb.id)}
       ${eb.fehler ? `<p class="fehlertext">${esc(eb.fehler)}</p>` : ''}
       <div class="knopfreihe">${eb.id ? '<button class="knopf leise" data-a="sp-loeschen">Löschen</button>' : '<button class="knopf leise" data-a="schliessen">Abbrechen</button>'}<button class="knopf haupt breit" data-a="sp-speichern">Speichern</button></div>`, 'Konto');
@@ -4085,6 +4158,74 @@ const AKTION = {
       }
     }, { text: o ? `${e.name.trim()}: Übertrag offen (${R.offenText(o.offen)}) · ${o.offen.zaehlt ? 'zählt mit' : 'zählt nicht'}` : neuKonsum ? `${e.name.trim()} eingerichtet` : `${e.name.trim()} gespeichert` });
     if (neuKonsum) zeigeToast(`${e.name.trim()} eingerichtet · ${zugeordnet === 1 ? '1 Kategorie läuft' : zugeordnet + ' Kategorien laufen'} darüber. Ändern: Seite „Konsum“.`);
+  },
+  police: (el) => oeffne({ art: 'police', id: el.dataset.id }),
+  topf: (el) => {
+    const sp = z.daten.sparraten.find((x) => x.id === el.dataset.konto); if (!sp) return;
+    const t = (sp.toepfe || []).find((x) => x.id === el.dataset.id);
+    oeffne({ art: 'topf', id: t ? t.id : null, konto: sp.id, entwurf: t ? { name: t.name, rateText: R.euro(Number(t.rate) || 0, false), standText: R.euro(R.topfStand(z.daten, sp, t, heute()), false), zielText: Number(t.ziel) > 0 ? R.euro(t.ziel, false) : '' } : { name: '', rateText: '', standText: '0', zielText: '' } });
+  },
+  'tp-name': (el) => { oben().entwurf.name = el.dataset.wert; renderEbenen(); },
+  'tp-speichern': async () => {
+    const eb = oben(); const e = eb.entwurf;
+    const rate = String(e.rateText || '').trim() ? zahl(e.rateText) : 0, stand = zahl(e.standText || '0'), ziel = String(e.zielText || '').trim() ? zahl(e.zielText) : null;
+    if (!String(e.name || '').trim()) { eb.fehler = 'Bitte einen Namen eintragen.'; renderEbenen(); return; }
+    if (isNaN(rate) || rate < 0 || isNaN(stand) || (ziel !== null && (isNaN(ziel) || ziel <= 0))) { eb.fehler = 'Bitte gültige Beträge eintragen.'; renderEbenen(); return; }
+    z.ebenen.pop();
+    await aendern((d) => {
+      const sp = d.sparraten.find((x) => x.id === eb.konto); if (!sp) return;
+      sp.toepfe = sp.toepfe || [];
+      const werte = { name: e.name.trim(), rate, stand, standDatum: heute(), ziel };
+      const t = sp.toepfe.find((x) => x.id === eb.id);
+      if (t) Object.assign(t, werte); else sp.toepfe.push(Object.assign({ id: D.neueId('topf') }, werte));
+    }, { text: `Topf „${e.name.trim()}“ gespeichert` });
+  },
+  'tp-loeschen': async () => {
+    const eb = oben(); const sp = z.daten.sparraten.find((x) => x.id === eb.konto); if (!sp) return;
+    const t = (sp.toepfe || []).find((x) => x.id === eb.id); if (!t) return;
+    z.ebenen.pop();
+    await aendern((d) => { const s2 = d.sparraten.find((x) => x.id === sp.id); s2.toepfe = (s2.toepfe || []).filter((x) => x.id !== t.id); for (const a of d.topfAusgaben || []) if (a.topfId === t.id) a.topfId = null; },
+      { text: `Topf „${t.name}“ gelöscht · Ausgaben zählen jetzt zum freien Teil` });
+  },
+  sockel: (el) => { const sp = z.daten.sparraten.find((x) => x.id === el.dataset.konto); if (sp) oeffne({ art: 'sockel', konto: sp.id, entwurf: { betragText: Number(sp.sockel) > 0 ? R.euro(sp.sockel, false) : '' } }); },
+  'sk-speichern': async () => {
+    const eb = oben(); const b = String(eb.entwurf.betragText || '').trim() ? zahl(eb.entwurf.betragText) : 0;
+    if (isNaN(b) || b < 0) { eb.fehler = 'Bitte einen Betrag ab 0 € eintragen.'; renderEbenen(); return; }
+    z.ebenen.pop();
+    await aendern((d) => { const sp = d.sparraten.find((x) => x.id === eb.konto); if (sp) sp.sockel = b; }, { text: `Rücklage ${R.euroRund(b)} gespeichert` });
+  },
+  topfausgabe: (el) => {
+    const sp = z.daten.sparraten.find((x) => x.id === el.dataset.konto); if (!sp) return;
+    const a = (z.daten.topfAusgaben || []).find((x) => x.id === el.dataset.id);
+    oeffne({ art: 'topfausgabe', id: a ? a.id : null, konto: sp.id, entwurf: a ? { name: a.name || '', betragText: R.euro(a.betrag, false), datum: a.datum, topfId: a.topfId || '', bezahltVon: a.bezahltVon || 'konto', kategorieId: a.kategorieId || '' } : { name: '', betragText: '', datum: heute(), topfId: (sp.toepfe || [])[0] ? sp.toepfe[0].id : '', bezahltVon: 'konto', kategorieId: '' } });
+  },
+  'ta-wahl': (el) => { const e = oben().entwurf; e[el.dataset.feld] = el.dataset.wert; haptik('tick'); renderEbenen(); },
+  'ta-speichern': async () => {
+    const eb = oben(); const e = eb.entwurf; const betrag = zahl(e.betragText || '');
+    if (isNaN(betrag) || betrag <= 0) { eb.fehler = 'Bitte einen Betrag über 0 € eintragen.'; renderEbenen(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e.datum || '')) { eb.fehler = 'Bitte ein Datum wählen.'; renderEbenen(); return; }
+    z.ebenen.pop();
+    await aendern((d) => {
+      d.topfAusgaben = d.topfAusgaben || [];
+      const werte = { name: String(e.name || '').trim(), betrag: Math.round(betrag * 100) / 100, datum: e.datum, kontoId: eb.konto, topfId: e.topfId || null, bezahltVon: e.bezahltVon === 'eingang' ? 'eingang' : 'konto', kategorieId: e.kategorieId || null };
+      const a = d.topfAusgaben.find((x) => x.id === eb.id);
+      if (a) Object.assign(a, werte); else d.topfAusgaben.push(Object.assign({ id: D.neueId('ta') }, werte));
+    }, { text: `${String(e.name || '').trim() || 'Ausgabe'} gespeichert` });
+    kontoBlattAuffrischen(eb.konto); renderEbenen();
+  },
+  'ta-loeschen': async () => {
+    const eb = oben(); const a = (z.daten.topfAusgaben || []).find((x) => x.id === eb.id); if (!a) return;
+    z.ebenen.pop();
+    await aendern((d) => { d.topfAusgaben = (d.topfAusgaben || []).filter((x) => x.id !== a.id); }, { text: `${a.name || 'Ausgabe'} gelöscht`, rueckgaengig: (d) => { d.topfAusgaben.push(a); } });
+    kontoBlattAuffrischen(eb.konto); renderEbenen();
+  },
+  ausgleich: async (el) => {
+    const a = (z.daten.topfAusgaben || []).find((x) => x.id === el.dataset.id); if (!a) return;
+    await aendern((d) => {
+      const x = d.topfAusgaben.find((y) => y.id === a.id); x.erledigt = heute();
+      d.uebertraege.push({ id: D.neueId('ue'), datum: heute(), betrag: a.betrag, vonKontoId: a.kontoId, kontoId: null, ausgleich: true, topfAusgabeId: a.id, angelegt: new Date().toISOString() });
+    }, { text: `${R.euro(a.betrag)} zurückgeholt` });
+    kontoBlattAuffrischen(a.kontoId); renderEbenen();
   },
   'sp-loeschen': async () => {
     const id = oben().id; const sp = z.daten.sparraten.find((x) => x.id === id);

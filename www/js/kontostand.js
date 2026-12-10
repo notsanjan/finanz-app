@@ -104,6 +104,11 @@ export function bewegungen(daten, bis) {
     if (d > bis || !nachStand(ek, d, b.zeit)) continue;
     dazu(d, -(Number(b.betrag) || 0), b.ort || (k ? k.name : 'Ausgabe'), 'buchung', { buchungId: b.id, bankBis: R.spaetestensGebucht(d) });
   }
+  // v53: Topf-Ausgaben, die vom Girokonto bezahlt wurden (z. B. Arztrechnung aus dem Topf „Arzt“)
+  for (const a of daten.topfAusgaben || []) {
+    if (a.bezahltVon !== 'eingang' || !imBereich(a.datum)) continue;
+    dazu(a.datum, -(Number(a.betrag) || 0), a.name || 'Ausgabe aus Topf', 'buchung', { topfAusgabeId: a.id });
+  }
   // Einnahmen zuerst, dann Abbuchungen (Gehalt kommt meist früh am Tag)
   const rang = (x) => (x.betrag > 0 ? 0 : 1);
   return l.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : rang(a) - rang(b)));
